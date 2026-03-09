@@ -1,36 +1,121 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# jodAI Frontend
 
-## Getting Started
+Modern SaaS frontend for a cloud POS and business management platform for small stores.
 
-First, run the development server:
+## Stack
+
+- Next.js (App Router)
+- React + TypeScript
+- TailwindCSS
+- shadcn-style UI components
+- React Query
+- Zustand
+- Chart.js
+- PWA support
+
+## Setup
+
+1. Install dependencies:
+
+```bash
+npm install
+```
+
+2. Configure environment variables:
+
+```bash
+cp .env.example .env.local
+```
+
+Set:
+
+```bash
+# Keep /api to use built-in mocked backend (recommended for Vercel demo)
+NEXT_PUBLIC_API_URL=/api
+
+# Optional: only for external websocket backend
+NEXT_PUBLIC_WS_URL=
+```
+
+3. Start development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+4. Open [http://localhost:3000](http://localhost:3000)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Mock Backend Included
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+This project includes a mocked backend inside Next.js route handlers under `/app/api`.
+You can deploy to Vercel without a separate backend and the UI will work end-to-end.
 
-## Learn More
+Mock endpoints:
 
-To learn more about Next.js, take a look at the following resources:
+- `/api/products` (+ `/api/products/:id`)
+- `/api/sales` and `/api/sales/today`
+- `/api/analytics` (+ by-day/by-product/profit routes)
+- `/api/inventory`
+- `/api/purchases`
+- `/api/cash-register` (+ open/close)
+- `/api/ai-assistant`
+- `/api/integrations/vision/invoice`
+- `/api/integrations/vision/barcode`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## API client organization
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+All API calls live in [`/lib/api`](./lib/api):
 
-## Deploy on Vercel
+- `GET /products`
+- `POST /sales`
+- `GET /analytics`
+- OpenAI chat contract via `POST /ai-assistant` (`provider: "openai"`)
+- Google Vision OCR/barcode via:
+  - `POST /integrations/vision/invoice`
+  - `POST /integrations/vision/barcode`
+- plus inventory, purchases, and cash-register endpoints.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## OCR + Barcode (Mobile)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- POS supports camera barcode scan on mobile (`@zxing/browser`).
+- POS supports USB keyboard-wedge scanners on desktop.
+- Purchases OCR supports image upload from mobile camera.
+- If Vision endpoints fail or are mocked, on-device fallback runs:
+  - OCR via `tesseract.js`
+  - barcode detection via `@zxing/browser`
+
+## Realtime
+
+- Live sales and stock updates are handled with WebSockets.
+- If no `NEXT_PUBLIC_WS_URL` is configured (mock mode), the app skips socket connection and keeps data fresh via React Query invalidation.
+
+## Vercel Deploy (Mock Backend)
+
+Use these environment variables in Vercel:
+
+- `NEXT_PUBLIC_API_URL=/api`
+- `NEXT_PUBLIC_WS_URL` = leave empty (or do not set)
+
+Recommended:
+
+- Set both in **Production** and **Preview** scopes.
+- Use Node 20+ (project already includes `engines.node >= 20.9.0`).
+
+Result:
+
+- Frontend + mocked backend routes run in one Vercel project.
+- OCR and barcode scan can be tested from mobile directly in deployed URL.
+
+## Main routes
+
+- `/login`
+- `/dashboard`
+- `/pos`
+- `/products`
+- `/products/new`
+- `/inventory`
+- `/purchases`
+- `/reports`
+- `/ai-assistant`
+- `/cash-register`
+- `/settings`
