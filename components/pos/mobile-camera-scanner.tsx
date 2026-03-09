@@ -18,6 +18,7 @@ import { extractBarcodeCandidates } from "@/lib/vision/barcode-ai";
 
 type MobileCameraScannerProps = {
   onDetected: (barcode: string) => void;
+  forceStopSignal?: number;
 };
 
 type TesseractWorker = {
@@ -62,7 +63,10 @@ function drawFrameToCanvas(video: HTMLVideoElement, canvas: HTMLCanvasElement) {
   return true;
 }
 
-export function MobileCameraScanner({ onDetected }: MobileCameraScannerProps) {
+export function MobileCameraScanner({
+  onDetected,
+  forceStopSignal = 0,
+}: MobileCameraScannerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const frameCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
@@ -319,6 +323,14 @@ export function MobileCameraScanner({ onDetected }: MobileCameraScannerProps) {
       window.clearInterval(ocrInterval);
     };
   }, [isScanning, runAiOcrAssist, runNativeBarcodeDetector]);
+
+  useEffect(() => {
+    if (!forceStopSignal) {
+      return;
+    }
+
+    stopScan();
+  }, [forceStopSignal, stopScan]);
 
   useEffect(() => {
     return () => {
