@@ -35,7 +35,7 @@ export function GlobalBarcodeScanner() {
   );
 
   useUsbBarcodeScanner({
-    enabled: pathname !== "/login",
+    enabled: pathname !== "/login" && pathname !== "/products",
     onScan: handleGlobalScan,
   });
 
