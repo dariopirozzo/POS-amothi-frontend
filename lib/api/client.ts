@@ -1,4 +1,4 @@
-export const DEFAULT_API_URL = "/api";
+import { clearStoredAuthSession, getStoredAuthSession } from "@/lib/auth/session";
 
 export class ApiError extends Error {
   status: number;
@@ -12,14 +12,38 @@ export class ApiError extends Error {
   }
 }
 
+function getErrorMessage(path: string, status: number, errorBody: unknown) {
+  if (typeof errorBody === "object" && errorBody !== null && "message" in errorBody) {
+    const message = (errorBody as { message?: unknown }).message;
+
+    if (typeof message === "string" && message.trim()) {
+      return message;
+    }
+  }
+
+  if (typeof errorBody === "string" && errorBody.trim()) {
+    return errorBody;
+  }
+
+  return `API request failed (${status}) for ${path}`;
+}
+
 type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  auth?: boolean;
+  headers?: HeadersInit;
 };
 
 export function getApiBaseUrl() {
-  return process.env.NEXT_PUBLIC_API_URL ?? DEFAULT_API_URL;
+  const baseUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+
+  if (!baseUrl) {
+    throw new Error("NEXT_PUBLIC_API_URL no está configurada");
+  }
+
+  return baseUrl;
 }
 
 export async function apiRequest<T>(
@@ -31,12 +55,28 @@ export async function apiRequest<T>(
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${normalizedBase}${normalizedPath}`;
 
+  const authSession = options.auth === false ? null : getStoredAuthSession();
+  const isFormData = options.body instanceof FormData;
+  const headers = new Headers(options.headers);
+  const requestBody: BodyInit | undefined =
+    options.body == null
+      ? undefined
+      : isFormData
+        ? (options.body as FormData)
+        : JSON.stringify(options.body);
+
+  if (!isFormData) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (authSession?.token) {
+    headers.set("Authorization", `Bearer ${authSession.token}`);
+  }
+
   const response = await fetch(url, {
     method: options.method ?? "GET",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined,
+    headers,
+    body: requestBody,
     signal: options.signal,
     cache: "no-store",
   });
@@ -50,15 +90,21 @@ export async function apiRequest<T>(
       errorBody = await response.text();
     }
 
-    throw new ApiError(
-      `API request failed (${response.status}) for ${path}`,
-      response.status,
-      errorBody,
-    );
+    if (response.status === 401 && options.auth !== false) {
+      clearStoredAuthSession();
+    }
+
+    throw new ApiError(getErrorMessage(path, response.status, errorBody), response.status, errorBody);
   }
 
   if (response.status === 204) {
     return undefined as T;
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+
+  if (!contentType.includes("application/json")) {
+    return (await response.text()) as T;
   }
 
   return response.json() as Promise<T>;

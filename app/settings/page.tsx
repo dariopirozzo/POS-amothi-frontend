@@ -1,94 +1,362 @@
 "use client";
 
 import { useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  useChangePassword,
+  useCreateAfipTestTicket,
+  useSettings,
+  useUpdateBusinessSettings,
+  useUpdateProfile,
+} from "@/lib/hooks/use-settings";
+import type { AfipTestTicketResponse, SettingsResponse } from "@/lib/api";
 
-export default function SettingsPage() {
-  const [businessName, setBusinessName] = useState("My Store");
-  const [taxRate, setTaxRate] = useState(21);
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    minimumFractionDigits: 2,
+  }).format(value);
+}
+
+function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat("es-AR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+function ProfileCard({ data }: { data: SettingsResponse }) {
+  const updateProfile = useUpdateProfile();
+  const [name, setName] = useState(data.profile.name);
+  const [email, setEmail] = useState(data.profile.email);
 
   return (
-    <AppShell title="Settings" subtitle="Business and platform configuration">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Business information</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-2">
-              <Label htmlFor="business-name">Business name</Label>
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle>Perfil</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="space-y-4"
+          onSubmit={async (event) => {
+            event.preventDefault();
+
+            try {
+              await updateProfile.mutateAsync({ name, email });
+              toast.success("Perfil actualizado");
+            } catch (error) {
+              const message = error instanceof Error ? error.message : "No se pudo actualizar el perfil";
+              toast.error(message);
+            }
+          }}
+        >
+          <div className="space-y-2">
+            <Label htmlFor="profile-name">Nombre</Label>
+            <Input
+              id="profile-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="profile-email">Correo electrónico</Label>
+            <Input
+              id="profile-email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </div>
+          <Button type="submit" disabled={updateProfile.isPending}>
+            {updateProfile.isPending ? "Guardando..." : "Guardar perfil"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PasswordCard() {
+  const changePassword = useChangePassword();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle>Cambiar contraseña</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="space-y-4"
+          onSubmit={async (event) => {
+            event.preventDefault();
+
+            try {
+              await changePassword.mutateAsync({ currentPassword, newPassword });
+              setCurrentPassword("");
+              setNewPassword("");
+              toast.success("Contraseña actualizada");
+            } catch (error) {
+              const message = error instanceof Error ? error.message : "No se pudo actualizar la contraseña";
+              toast.error(message);
+            }
+          }}
+        >
+          <div className="space-y-2">
+            <Label htmlFor="current-password">Contraseña actual</Label>
+            <Input
+              id="current-password"
+              type="password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="new-password">Nueva contraseña</Label>
+            <Input
+              id="new-password"
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
+          </div>
+          <Button type="submit" disabled={changePassword.isPending}>
+            {changePassword.isPending ? "Guardando..." : "Cambiar contraseña"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BusinessSettingsCard({ data }: { data: SettingsResponse }) {
+  const updateBusiness = useUpdateBusinessSettings();
+  const createAfipTest = useCreateAfipTestTicket();
+  const [taxRate, setTaxRate] = useState(String(data.business.taxRate));
+  const [arcaCuil, setArcaCuil] = useState(data.business.arcaCuil);
+  const [arcaToken, setArcaToken] = useState(data.business.arcaToken);
+  const [showArcaToken, setShowArcaToken] = useState(false);
+  const [lastAfipTest, setLastAfipTest] = useState<AfipTestTicketResponse | null>(null);
+
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader className="pb-3">
+        <CardTitle>Datos del negocio y fiscales</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="grid gap-4 md:grid-cols-2"
+          onSubmit={async (event) => {
+            event.preventDefault();
+
+            try {
+              await updateBusiness.mutateAsync({
+                taxRate: Number(taxRate || 0),
+                arcaCuil,
+                arcaToken: arcaToken.trim() || undefined,
+              });
+              toast.success("Configuración del negocio actualizada");
+            } catch (error) {
+              const message = error instanceof Error ? error.message : "No se pudieron actualizar los ajustes";
+              toast.error(message);
+            }
+          }}
+        >
+          <div className="space-y-2 md:col-span-2">
+            <Label>Tienda compartida</Label>
+            <div className="rounded-[22px] border border-[var(--border)] bg-[var(--background)] px-4 py-3">
+              <p className="text-sm font-semibold text-[var(--foreground)]">{data.business.name}</p>
+              <p className="mt-1 text-xs text-[var(--muted)]">{data.business.address}</p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="tax-rate">Impuestos (%)</Label>
+            <Input
+              id="tax-rate"
+              type="number"
+              min="0"
+              step="0.1"
+              value={taxRate}
+              onChange={(event) => setTaxRate(event.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="arca-cuil">ARCA CUIL</Label>
+            <Input
+              id="arca-cuil"
+              value={arcaCuil}
+              onChange={(event) => setArcaCuil(event.target.value)}
+            />
+          </div>
+          <div className="space-y-2 md:col-span-2">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="arca-token">Token de Afip SDK</Label>
+              {data.business.hasArcaToken ? (
+                <Badge variant="success">Guardado</Badge>
+              ) : (
+                <Badge variant="outline">Sin configurar</Badge>
+              )}
+            </div>
+            <div className="relative">
               <Input
-                id="business-name"
-                value={businessName}
-                onChange={(event) => setBusinessName(event.target.value)}
+                id="arca-token"
+                type={showArcaToken ? "text" : "password"}
+                className="pr-12"
+                placeholder="Ingresá el access token de Afip SDK para facturación ARCA"
+                value={arcaToken}
+                onChange={(event) => setArcaToken(event.target.value)}
               />
+              <button
+                type="button"
+                aria-label={showArcaToken ? "Ocultar token" : "Mostrar token"}
+                className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--background)] hover:text-[var(--foreground)]"
+                onClick={() => setShowArcaToken((current) => !current)}
+              >
+                {showArcaToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="address">Address</Label>
-              <Input id="address" placeholder="123 Main St" />
-            </div>
-          </CardContent>
-        </Card>
+            <p className="text-xs text-[var(--muted)]">
+              Se usa para emitir tickets fiscales desde ARCA. El token se guarda cifrado y podés mostrarlo u ocultarlo desde este campo.
+            </p>
+          </div>
+          <div className="md:col-span-2 rounded-[24px] border border-[var(--border)] bg-white/65 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-[var(--foreground)]">Validación AFIP SDK</p>
+                <p className="text-xs text-[var(--muted)]">
+                  Datos oficiales de homologación usados por la prueba: Factura C (`11`), punto de venta
+                  `1`, consumidor final (`99` / `0`) y total de {formatCurrency(100)}.
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-end gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={createAfipTest.isPending}
+                  onClick={async () => {
+                    try {
+                      const result = await createAfipTest.mutateAsync();
+                      setLastAfipTest(result);
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Users</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-2">
-              <Label htmlFor="owner">Owner email</Label>
-              <Input id="owner" type="email" placeholder="owner@store.com" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="cashier">Add cashier</Label>
-              <Input id="cashier" type="email" placeholder="cashier@store.com" />
-            </div>
-          </CardContent>
-        </Card>
+                      if (result.fiscalInvoice.pdfUrl) {
+                        window.open(result.fiscalInvoice.pdfUrl, "_blank", "noopener,noreferrer");
+                      }
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Taxes</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-2">
-              <Label htmlFor="tax-rate">Tax rate (%)</Label>
-              <Input
-                id="tax-rate"
-                type="number"
-                min="0"
-                step="0.1"
-                value={taxRate}
-                onChange={(event) => setTaxRate(Number(event.target.value))}
-              />
+                      toast.success(
+                        result.environment === "testing"
+                          ? "Ticket de prueba emitido en homologación"
+                          : "Comprobante emitido en producción",
+                      );
+                    } catch (error) {
+                      const message =
+                        error instanceof Error ? error.message : "No se pudo emitir el ticket de prueba";
+                      toast.error(message);
+                    }
+                  }}
+                >
+                  {createAfipTest.isPending ? "Emitiendo..." : "Emitir ticket de prueba"}
+                </Button>
+                <Button type="submit" disabled={updateBusiness.isPending}>
+                  {updateBusiness.isPending ? "Guardando..." : "Guardar datos fiscales"}
+                </Button>
+              </div>
             </div>
-          </CardContent>
-        </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Payment methods</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-2">
-              <Label htmlFor="default-payment">Default method</Label>
-              <Select id="default-payment" defaultValue="cash">
-                <option value="cash">Cash</option>
-                <option value="card">Card</option>
-                <option value="transfer">Transfer</option>
-                <option value="mercadopago">MercadoPago</option>
-              </Select>
-            </div>
-            <Button onClick={() => toast.success("Settings saved")}>Save changes</Button>
-          </CardContent>
-        </Card>
+            {lastAfipTest ? (
+              <div className="mt-4 rounded-[20px] border border-[var(--border)] bg-[var(--card)] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-[var(--foreground)]">Último ticket emitido</p>
+                    <p className="text-xs text-[var(--muted)]">
+                      {formatDateTime(lastAfipTest.issuedAt)} · comprobante{" "}
+                      {lastAfipTest.fiscalInvoice.pointOfSale}-{String(lastAfipTest.fiscalInvoice.voucherNumber).padStart(8, "0")}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={lastAfipTest.environment === "testing" ? "warning" : "success"}>
+                      {lastAfipTest.environment === "testing" ? "Homologación" : "Producción"}
+                    </Badge>
+                    {lastAfipTest.fiscalInvoice.pdfUrl ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          window.open(lastAfipTest.fiscalInvoice.pdfUrl ?? "", "_blank", "noopener,noreferrer");
+                        }}
+                      >
+                        Abrir PDF
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="mt-3 grid gap-3 text-sm text-[var(--foreground)] md:grid-cols-2">
+                  <div className="rounded-[18px] bg-white/70 p-3">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[var(--muted)]">CAE</p>
+                    <p className="mt-1 font-medium">{lastAfipTest.fiscalInvoice.cae}</p>
+                    <p className="mt-2 text-xs text-[var(--muted)]">
+                      Vence {lastAfipTest.fiscalInvoice.caeDueDate}
+                    </p>
+                  </div>
+                  <div className="rounded-[18px] bg-white/70 p-3">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[var(--muted)]">Datos usados</p>
+                    <p className="mt-1 font-medium">
+                      CUIT {lastAfipTest.requestData.cuit} · tipo {lastAfipTest.requestData.voucherType}
+                    </p>
+                    <p className="mt-2 text-xs text-[var(--muted)]">
+                      Receptor {lastAfipTest.requestData.documentType}/{lastAfipTest.requestData.documentNumber} ·{" "}
+                      {formatCurrency(lastAfipTest.requestData.total)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function SettingsPage() {
+  const { data, isLoading, isError } = useSettings();
+
+  return (
+    <AppShell title="Configuración" subtitle="Perfil, contraseña y configuración fiscal">
+      <div className="space-y-4">
+        {isLoading ? (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Skeleton className="h-72" />
+            <Skeleton className="h-72" />
+            <Skeleton className="h-72 lg:col-span-2" />
+          </div>
+        ) : data ? (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ProfileCard key={`${data.profile.id}-${data.profile.email}`} data={data} />
+            <PasswordCard />
+            <BusinessSettingsCard key={`${data.business.id}-${data.business.updatedAt}`} data={data} />
+          </div>
+        ) : null}
+
+        {isError ? (
+          <Card>
+            <CardContent className="p-4 text-sm text-[var(--danger)]">
+              No se pudo cargar la configuración.
+            </CardContent>
+          </Card>
+        ) : null}
       </div>
     </AppShell>
   );

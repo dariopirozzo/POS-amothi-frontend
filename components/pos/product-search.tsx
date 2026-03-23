@@ -1,45 +1,82 @@
 "use client";
 
-import { ScanLine, Search, Upload } from "lucide-react";
-import { type ChangeEvent, useCallback, useMemo, useRef, useState } from "react";
+import { Minus, PackagePlus, Plus, ScanLine, Search, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { MobileCameraScanner } from "@/components/pos/mobile-camera-scanner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { type CreateProductInput, type Product } from "@/lib/api";
+import {
+  type CartItem,
+  type CreateProductInput,
+  type InvoiceType,
+  type PaymentAllocation,
+  type PaymentMethod,
+  type Product,
+  type SinglePaymentMethod,
+} from "@/lib/api";
 import { useCreateProduct } from "@/lib/hooks/use-products";
-import { useUsbBarcodeScanner } from "@/lib/hooks/use-usb-barcode-scanner";
-import { useDetectBarcodeWithVision } from "@/lib/hooks/use-vision";
 import { formatCurrency } from "@/lib/utils";
-import { extractBarcodeCandidates, findBestBarcodeMatch } from "@/lib/vision/barcode-ai";
+import { useStore } from "@/store/useStore";
 
 type ProductSearchProps = {
   products: Product[];
-  onAddProduct: (product: Product) => void;
+  cart: CartItem[];
+  total: number;
+  isSubmitting?: boolean;
+  onAddProduct: (product: Product) => Promise<void> | void;
+  onUpdateQuantity: (productId: string, quantity: number) => void;
+  onRemove: (productId: string) => void;
+  onClearCart: () => void;
+  onCheckout: (payload: {
+    invoiceType: InvoiceType;
+    paymentMethod: PaymentMethod;
+    paymentBreakdown?: PaymentAllocation[];
+    printRequested?: boolean;
+  }) => Promise<void>;
 };
 
-type ScanSource = "usb" | "camera" | "vision" | "manual";
+type ScanSource = "usb" | "manual";
+type CreateModalMode = "scanned" | "custom";
 
-type ScanCandidate = {
-  code: string;
-  hits: number;
-  lastAt: number;
+const SINGLE_METHODS: SinglePaymentMethod[] = [
+  "cash",
+  "transfer",
+  "credit_card",
+  "debit_card",
+];
+
+const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "Efectivo",
+  transfer: "Transferencia",
+  credit_card: "Tarjeta de crédito",
+  debit_card: "Tarjeta de débito",
+  mixed: "Mixto",
+};
+
+const PAYMENT_METHOD_DESCRIPTIONS: Record<PaymentMethod, string> = {
+  cash: "Pago recibido en efectivo en caja.",
+  transfer: "Transferencia bancaria o billetera virtual.",
+  credit_card: "Cobro con tarjeta de crédito.",
+  debit_card: "Cobro con tarjeta de débito.",
+  mixed: "Dividí el cobro entre varios medios de pago.",
 };
 
 function normalizeBarcode(value: string) {
   return value.trim().replace(/\s+/g, "").toLowerCase();
 }
 
-function resolveCanonicalBarcode(value: string) {
-  const firstCandidate = extractBarcodeCandidates(value)[0];
-  return normalizeBarcode(firstCandidate ?? value);
-}
-
-function buildScannedProductTemplate(barcodeValue: string): CreateProductInput {
+function buildProductTemplate(barcodeValue: string): CreateProductInput {
   return {
     name: "",
     barcode: barcodeValue,
@@ -49,38 +86,116 @@ function buildScannedProductTemplate(barcodeValue: string): CreateProductInput {
     category: "general",
     supplier: "",
     minimumStock: 10,
-    soldCount: 0,
   };
 }
 
-export function ProductSearch({ products, onAddProduct }: ProductSearchProps) {
+function splitMixedAmounts(total: number, methods: SinglePaymentMethod[]) {
+  if (!methods.length) {
+    return {
+      cash: "",
+      transfer: "",
+      credit_card: "",
+      debit_card: "",
+    };
+  }
+
+  const base = Number((total / methods.length).toFixed(2));
+  const output: Record<SinglePaymentMethod, string> = {
+    cash: "",
+    transfer: "",
+    credit_card: "",
+    debit_card: "",
+  };
+
+  let assigned = 0;
+  methods.forEach((method, index) => {
+    const amount = index === methods.length - 1 ? Number((total - assigned).toFixed(2)) : base;
+    assigned = Number((assigned + amount).toFixed(2));
+    output[method] = total > 0 ? String(amount) : "";
+  });
+
+  return output;
+}
+
+export function ProductSearch({
+  products,
+  cart,
+  total,
+  isSubmitting,
+  onAddProduct,
+  onUpdateQuantity,
+  onRemove,
+  onClearCart,
+  onCheckout,
+}: ProductSearchProps) {
   const [search, setSearch] = useState("");
-  const [barcode, setBarcode] = useState("");
-  const [scanStopSignal, setScanStopSignal] = useState(0);
-  const [scanCandidate, setScanCandidate] = useState<{ code: string; hits: number } | null>(
-    null,
-  );
-
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [createForm, setCreateForm] = useState<CreateProductInput>(() =>
-    buildScannedProductTemplate(""),
+  const [createModalMode, setCreateModalMode] = useState<CreateModalMode>("custom");
+  const [createForm, setCreateForm] = useState<CreateProductInput>(() => buildProductTemplate(""));
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>("consumer_final");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [selectedMixedMethods, setSelectedMixedMethods] = useState<SinglePaymentMethod[]>([
+    "cash",
+    "debit_card",
+  ]);
+  const [mixedAmounts, setMixedAmounts] = useState<Record<SinglePaymentMethod, string>>(() =>
+    splitMixedAmounts(total, ["cash", "debit_card"]),
   );
 
-  const barcodeUploadRef = useRef<HTMLInputElement | null>(null);
+  const barcodeInputRef = useRef<HTMLInputElement | null>(null);
   const lastHandledRef = useRef<{ value: string; at: number } | null>(null);
-  const scanCandidateRef = useRef<ScanCandidate | null>(null);
 
-  const detectBarcode = useDetectBarcodeWithVision();
   const createProduct = useCreateProduct();
+  const pendingBarcodeScan = useStore((state) => state.pendingBarcodeScan);
+  const clearPendingBarcodeScan = useStore((state) => state.clearPendingBarcodeScan);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      barcodeInputRef.current?.focus();
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  const focusScannerInput = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      barcodeInputRef.current?.focus();
+    });
+  }, []);
 
   const openCreateFromScanModal = useCallback((barcodeValue: string) => {
-    setCreateForm(buildScannedProductTemplate(barcodeValue));
+    setCreateModalMode("scanned");
+    setCreateForm(buildProductTemplate(barcodeValue));
     setShowCreateModal(true);
   }, []);
 
+  const openCustomItemModal = useCallback(() => {
+    setCreateModalMode("custom");
+    setCreateForm(buildProductTemplate(""));
+    setShowCreateModal(true);
+  }, []);
+
+  const handleAddProduct = useCallback(
+    async (product: Product) => {
+      try {
+        await onAddProduct(product);
+        setSearch("");
+        focusScannerInput();
+        return true;
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "No se pudo abrir la caja automáticamente.";
+        toast.error(message);
+        focusScannerInput();
+        return false;
+      }
+    },
+    [focusScannerInput, onAddProduct],
+  );
+
   const processConfirmedBarcode = useCallback(
-    (detectedValue: string, source: ScanSource) => {
-      const normalized = resolveCanonicalBarcode(detectedValue);
+    async (detectedValue: string, source: ScanSource) => {
+      const normalized = normalizeBarcode(detectedValue);
 
       if (!normalized) {
         return;
@@ -94,258 +209,517 @@ export function ProductSearch({ products, onAddProduct }: ProductSearchProps) {
       }
 
       lastHandledRef.current = { value: normalized, at: now };
-      setBarcode(normalized);
+      focusScannerInput();
 
-      const knownBarcodes = products.map((product) => product.barcode);
-      const bestMatch = findBestBarcodeMatch(normalized, knownBarcodes);
-
-      const matched = bestMatch.matchedBarcode
-        ? products.find(
-            (product) =>
-              normalizeBarcode(product.barcode) ===
-              normalizeBarcode(bestMatch.matchedBarcode ?? ""),
-          )
-        : undefined;
+      const matched = products.find(
+        (product) => product.barcode && normalizeBarcode(product.barcode) === normalized,
+      );
 
       if (!matched) {
         openCreateFromScanModal(normalized);
-        toast.error(`No existe producto para ${normalized}. Crealo en el modal.`);
+        toast.error(`No se encontró un producto para ${normalized}. Crealo desde el modal.`);
         return;
       }
 
-      onAddProduct(matched);
+      const added = await handleAddProduct(matched);
 
-      if (bestMatch.method === "fuzzy") {
-        toast.success(
-          `Codigo corregido por IA y agregado: ${matched.name} (${Math.round(bestMatch.confidence * 100)}%)`,
-        );
+      if (!added) {
         return;
       }
 
-      toast.success(`Agregado al carrito: ${matched.name} (${source})`);
+      toast.success(
+        `Agregado al carrito: ${matched.name} (${source === "usb" ? "lector USB" : "manual"})`,
+      );
     },
-    [onAddProduct, openCreateFromScanModal, products],
+    [focusScannerInput, handleAddProduct, openCreateFromScanModal, products],
   );
 
-  const handleBarcodeDetected = useCallback(
-    (detectedValue: string, source: ScanSource) => {
-      const canonical = resolveCanonicalBarcode(detectedValue);
-
-      if (!canonical) {
-        return;
-      }
-
-      if (source !== "camera") {
-        processConfirmedBarcode(canonical, source);
-        return;
-      }
-
-      const now = Date.now();
-      const previous = scanCandidateRef.current;
-
-      if (previous && previous.code === canonical && now - previous.lastAt <= 5000) {
-        const next: ScanCandidate = {
-          code: canonical,
-          hits: previous.hits + 1,
-          lastAt: now,
-        };
-
-        if (next.hits >= 2) {
-          scanCandidateRef.current = null;
-          setScanCandidate(null);
-          setScanStopSignal((value) => value + 1);
-          processConfirmedBarcode(canonical, source);
-          toast.success(`Codigo confirmado 2/2: ${canonical}`);
-          return;
-        }
-
-        scanCandidateRef.current = next;
-        setScanCandidate({ code: next.code, hits: next.hits });
-        toast.message(`Lectura ${next.hits}/2 para ${canonical}`);
-        return;
-      }
-
-      const firstRead: ScanCandidate = {
-        code: canonical,
-        hits: 1,
-        lastAt: now,
-      };
-
-      scanCandidateRef.current = firstRead;
-      setScanCandidate({ code: firstRead.code, hits: firstRead.hits });
-      toast.message(`Lectura 1/2 para ${canonical}`);
-    },
-    [processConfirmedBarcode],
-  );
-
-  useUsbBarcodeScanner({
-    onScan: (detectedValue) => handleBarcodeDetected(detectedValue, "usb"),
-  });
-
-  const filteredProducts = useMemo(() => {
-    const query = search.toLowerCase();
-
-    return products.filter((product) => {
-      const matchName = product.name.toLowerCase().includes(query);
-      const matchBarcode = product.barcode.toLowerCase().includes(query);
-
-      const barcodeMatch = barcode
-        ? product.barcode.toLowerCase().includes(barcode.toLowerCase())
-        : true;
-
-      return (matchName || matchBarcode) && barcodeMatch;
-    });
-  }, [products, search, barcode]);
-
-  const handleVisionBarcodeImage = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-
-    if (!file) {
+  useEffect(() => {
+    if (!pendingBarcodeScan) {
       return;
     }
 
-    try {
-      const result = await detectBarcode.mutateAsync(file);
-      const detected = result.barcode ?? result.barcodes?.[0];
+    const frame = window.requestAnimationFrame(() => {
+      void processConfirmedBarcode(pendingBarcodeScan.code, "usb");
+      clearPendingBarcodeScan(pendingBarcodeScan.id);
+    });
 
-      if (!detected) {
-        toast.error("No se detecto codigo de barras en la imagen.");
-        return;
+    return () => window.cancelAnimationFrame(frame);
+  }, [clearPendingBarcodeScan, pendingBarcodeScan, processConfirmedBarcode]);
+
+  const visibleProducts = useMemo(() => {
+    const query = search.toLowerCase().trim();
+
+    if (!query) {
+      return [];
+    }
+
+    return products
+      .filter((product) => {
+        const matchName = product.name.toLowerCase().includes(query);
+        const matchBarcode = (product.barcode ?? "").toLowerCase().includes(query);
+        return matchName || matchBarcode;
+      })
+      .slice(0, 6);
+  }, [products, search]);
+
+  const cartUnits = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart],
+  );
+
+  const mixedBreakdown = useMemo(
+    () =>
+      selectedMixedMethods
+        .map((method) => ({
+          method,
+          amount: Number(mixedAmounts[method] ?? 0),
+        }))
+        .filter((entry) => entry.amount > 0),
+    [mixedAmounts, selectedMixedMethods],
+  );
+
+  const mixedTotal = useMemo(
+    () => Number(mixedBreakdown.reduce((sum, entry) => sum + entry.amount, 0).toFixed(2)),
+    [mixedBreakdown],
+  );
+
+  const canCheckout =
+    cart.length > 0 &&
+    (paymentMethod !== "mixed" ||
+      (selectedMixedMethods.length >= 2 && Math.abs(mixedTotal - total) < 0.01));
+
+  const handleMixedMethodToggle = (method: SinglePaymentMethod) => {
+    setSelectedMixedMethods((current) => {
+      const next = current.includes(method)
+        ? current.length <= 2
+          ? current
+          : current.filter((value) => value !== method)
+        : [...current, method];
+
+      if (next !== current) {
+        setMixedAmounts(splitMixedAmounts(total, next));
       }
 
-      handleBarcodeDetected(detected, "vision");
-    } catch {
-      toast.error("Fallo la deteccion de codigo por OCR/IA.");
-    } finally {
-      event.target.value = "";
+      return next;
+    });
+  };
+
+  const handlePaymentMethodSelect = (method: PaymentMethod) => {
+    setPaymentMethod(method);
+
+    if (method === "mixed") {
+      setMixedAmounts(splitMixedAmounts(total, selectedMixedMethods));
     }
   };
 
-  const handleCreateFromScan = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleCreateFromScan = useCallback(
+    async (event: React.FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
 
-    try {
-      const created = await createProduct.mutateAsync(createForm);
-      setShowCreateModal(false);
-      onAddProduct(created);
-      toast.success(`Producto creado y agregado: ${created.name}`);
-    } catch {
-      toast.error("No se pudo crear el producto");
+      try {
+        const created = await createProduct.mutateAsync(createForm);
+        setShowCreateModal(false);
+        const added = await handleAddProduct(created);
+        if (!added) {
+          return;
+        }
+        toast.success(`Creado y agregado: ${created.name}`);
+      } catch {
+        toast.error("No se pudo crear el producto");
+      }
+    },
+    [createForm, createProduct, handleAddProduct],
+  );
+
+  const handleCheckout = async () => {
+    if (!canCheckout) {
+      toast.error(
+        paymentMethod === "mixed"
+          ? "El pago mixto necesita al menos dos medios y debe coincidir con el total"
+          : "Agregá productos antes de completar la venta",
+      );
+      return;
     }
+
+    await onCheckout({
+      invoiceType,
+      paymentMethod,
+      paymentBreakdown: paymentMethod === "mixed" ? mixedBreakdown : undefined,
+      printRequested: true,
+    });
+
+    setInvoiceType("consumer_final");
+    setPaymentMethod("cash");
+    setSelectedMixedMethods(["cash", "debit_card"]);
+    setMixedAmounts(splitMixedAmounts(0, ["cash", "debit_card"]));
+    setSearch("");
+    focusScannerInput();
   };
 
   return (
     <>
-      <Card className="h-full">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Products</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              placeholder="Search product"
-              className="pl-9"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-
-          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <div className="relative">
-              <ScanLine className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                placeholder="USB/manual barcode input + Enter"
-                className="pl-9"
-                value={barcode}
-                onChange={(event) => setBarcode(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter") {
-                    return;
-                  }
-
-                  event.preventDefault();
-                  handleBarcodeDetected(barcode, "manual");
-                }}
-              />
+      <Card className="overflow-hidden">
+        <CardHeader className="relative pb-4">
+          <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,#00BFA5_0%,#455A64_65%,#FFB300_100%)]" />
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardDescription>Punto de venta</CardDescription>
+              <CardTitle className="text-3xl md:text-4xl">Caja activa</CardTitle>
             </div>
-
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={detectBarcode.isPending}
-                onClick={() => barcodeUploadRef.current?.click()}
-              >
-                <Upload className="mr-2 h-4 w-4" />
-                {detectBarcode.isPending ? "Detecting..." : "Detect barcode (Google Vision)"}
+              <Badge variant="secondary">{cartUnits} unidades</Badge>
+              <Badge variant="outline">{formatCurrency(total)}</Badge>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-5">
+          <Input
+            ref={barcodeInputRef}
+            readOnly
+            aria-hidden="true"
+            tabIndex={-1}
+            value=""
+            className="pointer-events-none absolute h-0 w-0 opacity-0"
+          />
+
+          <div className="space-y-3">
+            <div className="flex flex-col gap-3 lg:flex-row">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+                <Input
+                  placeholder="Buscar productos por nombre o escanear código..."
+                  className="h-14 rounded-[24px] border-0 bg-[rgba(235,241,238,0.95)] pl-11 shadow-none"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") {
+                      return;
+                    }
+
+                    event.preventDefault();
+
+                    if (visibleProducts.length === 1) {
+                      void handleAddProduct(visibleProducts[0]);
+                    } else if (search.trim()) {
+                      void processConfirmedBarcode(search, "manual");
+                    }
+                  }}
+                />
+              </div>
+
+              <Button variant="outline" className="h-14 rounded-[24px] px-5" onClick={openCustomItemModal}>
+                <PackagePlus className="mr-2 h-4 w-4" />
+                Agregar ítem
               </Button>
-              <p className="text-xs text-slate-500">USB scanner listener active on desktop</p>
             </div>
 
-            {scanCandidate ? (
-              <p className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">
-                Verificacion de escaneo: {scanCandidate.code} ({scanCandidate.hits}/2)
-              </p>
-            ) : null}
-
-            <input
-              ref={barcodeUploadRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={handleVisionBarcodeImage}
-            />
-
-            <MobileCameraScanner
-              forceStopSignal={scanStopSignal}
-              onDetected={(detectedValue) => handleBarcodeDetected(detectedValue, "camera")}
-            />
-          </div>
-
-          <div className="max-h-[40vh] space-y-2 overflow-y-auto pr-1 md:max-h-[45vh]">
-            {filteredProducts.map((product) => (
-              <button
-                type="button"
-                key={product.id}
-                onClick={() => onAddProduct(product)}
-                className="w-full rounded-lg border border-slate-200 bg-white p-3 text-left transition hover:border-[#2F80ED]/40 hover:bg-[#2F80ED]/5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-sm font-medium text-slate-800">{product.name}</p>
-                  <span className="text-sm font-semibold text-[#2F80ED]">
-                    {formatCurrency(product.price)}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">Barcode: {product.barcode}</p>
-                <p className="mt-1 text-xs text-slate-500">Stock: {product.stock}</p>
-              </button>
-            ))}
-
-            {filteredProducts.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
-                No products found
+            {search.trim() ? (
+              <div className="rounded-[24px] border border-[var(--border)] bg-white/86 p-2">
+                {visibleProducts.length ? (
+                  <div className="space-y-2">
+                    {visibleProducts.map((product) => (
+                      <button
+                        type="button"
+                        key={product.id}
+                        onClick={() => {
+                          void handleAddProduct(product);
+                        }}
+                        className="flex w-full items-center justify-between gap-4 rounded-[18px] px-4 py-3 text-left transition hover:bg-[var(--background)]"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-[var(--foreground)]">
+                            {product.name}
+                          </p>
+                          <p className="mt-1 text-xs text-[var(--muted)]">
+                            {product.barcode ? `Código ${product.barcode}` : "Ítem manual"}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-sm font-semibold text-[var(--primary-strong)]">
+                          {formatCurrency(product.price)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-[18px] border border-dashed border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--muted)]">
+                    No se encontraron productos. Usá <span className="font-semibold text-[var(--foreground)]">Agregar ítem</span> para crear uno sin código de barras.
+                  </div>
+                )}
               </div>
             ) : null}
           </div>
 
-          <Button variant="secondary" className="w-full">
-            Add custom item
-          </Button>
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
+            <div className="rounded-[28px] border border-[var(--border)] bg-white/84 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
+                    Transacción actual
+                  </p>
+                  <p className="mt-2 text-sm text-[var(--muted)]">
+                    Productos agregados por lector, búsqueda o carga manual.
+                  </p>
+                </div>
+                {cart.length ? (
+                  <Button variant="ghost" size="sm" onClick={onClearCart}>
+                    Limpiar todo
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className="mt-4 hidden grid-cols-[minmax(0,1fr)_130px_110px_110px_44px] gap-3 px-3 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)] md:grid">
+                <span>Detalle del producto</span>
+                <span className="text-center">Cant.</span>
+                <span className="text-right">Precio</span>
+                <span className="text-right">Total</span>
+                <span className="sr-only">Acciones</span>
+              </div>
+
+              <div className="mt-3 space-y-3">
+                {cart.map((item) => (
+                  <div
+                    key={item.product.id}
+                    className="rounded-[22px] border border-[var(--border)] bg-[var(--card)] p-4"
+                  >
+                    <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_130px_110px_110px_44px] md:items-center">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[var(--foreground)]">
+                          {item.product.name}
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--muted)]">
+                          {item.product.barcode ? `Código ${item.product.barcode}` : "Ítem manual"}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-start gap-2 md:justify-center">
+                        <div className="flex items-center gap-1 rounded-[18px] border border-[var(--border)] bg-white p-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 rounded-xl"
+                            onClick={() => onUpdateQuantity(item.product.id, Math.max(1, item.quantity - 1))}
+                          >
+                            <Minus className="h-4 w-4" />
+                          </Button>
+                          <span className="w-7 text-center text-sm font-semibold text-[var(--foreground)]">
+                            {item.quantity}
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 rounded-xl"
+                            onClick={() => onUpdateQuantity(item.product.id, item.quantity + 1)}
+                          >
+                            <Plus className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-sm md:block md:text-right">
+                        <span className="text-[var(--muted)] md:hidden">Precio</span>
+                        <span className="font-medium text-[var(--foreground)]">
+                          {formatCurrency(item.price)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-sm md:block md:text-right">
+                        <span className="text-[var(--muted)] md:hidden">Total</span>
+                        <span className="font-semibold text-[var(--primary-strong)]">
+                          {formatCurrency(item.price * item.quantity)}
+                        </span>
+                      </div>
+
+                      <div className="flex justify-end">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-10 w-10"
+                          onClick={() => onRemove(item.product.id)}
+                          aria-label={`Eliminar ${item.product.name}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                {!cart.length ? (
+                  <div className="flex min-h-[320px] flex-col items-center justify-center rounded-[24px] border border-dashed border-[var(--border)] bg-[rgba(235,241,238,0.56)] p-8 text-center">
+                    <ScanLine className="h-10 w-10 text-[var(--border-strong)]" />
+                    <p className="mt-5 text-base font-semibold text-[var(--foreground)]">
+                      Listo para escanear
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-[28px] border border-[var(--border)] bg-white/84 p-4">
+              <div className="rounded-[24px] border border-[var(--border)] bg-[var(--background)] p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
+                  Resumen de pago
+                </p>
+                <div className="mt-4 space-y-3 text-sm">
+                  <div className="flex items-center justify-between text-[var(--muted)]">
+                    <span>Ítems</span>
+                    <span>{cartUnits}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[var(--muted)]">
+                    <span>Comprobante</span>
+                    <span>{invoiceType === "fiscal_ticket" ? "Ticket fiscal" : "Consumidor final"}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[var(--muted)]">
+                    <span>Pago</span>
+                    <span>{PAYMENT_METHOD_LABELS[paymentMethod]}</span>
+                  </div>
+                  <div className="border-t border-[var(--border)] pt-3">
+                    <div className="flex items-end justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
+                          Importe total
+                        </p>
+                        <p className="mt-2 text-4xl font-semibold text-[var(--primary-strong)]">
+                          {formatCurrency(total)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <Label>Medio de pago</Label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((method) => (
+                    <Button
+                      key={method}
+                      variant={paymentMethod === method ? "default" : "outline"}
+                      onClick={() => handlePaymentMethodSelect(method)}
+                      className="justify-center"
+                    >
+                      {PAYMENT_METHOD_LABELS[method]}
+                    </Button>
+                  ))}
+                </div>
+                <p className="text-xs text-[var(--muted)]">
+                  {PAYMENT_METHOD_DESCRIPTIONS[paymentMethod]}
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <Label>Tipo de comprobante</Label>
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
+                  <Button
+                    variant={invoiceType === "consumer_final" ? "default" : "outline"}
+                    onClick={() => setInvoiceType("consumer_final")}
+                    className="justify-center"
+                  >
+                    Consumidor final
+                  </Button>
+                  <Button
+                    variant={invoiceType === "fiscal_ticket" ? "default" : "outline"}
+                    onClick={() => setInvoiceType("fiscal_ticket")}
+                    className="justify-center"
+                  >
+                    Ticket fiscal
+                  </Button>
+                </div>
+              </div>
+
+              {paymentMethod === "mixed" ? (
+                <div className="space-y-4 rounded-[24px] border border-[var(--border)] bg-[var(--background)] p-4">
+                  <div className="space-y-2">
+                    <Label>Medios en este pago mixto</Label>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {SINGLE_METHODS.map((method) => {
+                        const active = selectedMixedMethods.includes(method);
+
+                        return (
+                          <Button
+                            key={method}
+                            variant={active ? "default" : "outline"}
+                            onClick={() => handleMixedMethodToggle(method)}
+                            className="justify-center"
+                          >
+                            {PAYMENT_METHOD_LABELS[method]}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {selectedMixedMethods.map((method) => (
+                      <div key={method} className="space-y-2">
+                        <Label htmlFor={`mixed-${method}`}>{PAYMENT_METHOD_LABELS[method]}</Label>
+                        <Input
+                          id={`mixed-${method}`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={mixedAmounts[method]}
+                          onChange={(event) =>
+                            setMixedAmounts((previous) => ({
+                              ...previous,
+                              [method]: event.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-[var(--muted)]">Asignado</span>
+                    <span
+                      className={
+                        Math.abs(mixedTotal - total) < 0.01
+                          ? "font-semibold text-[var(--primary-strong)]"
+                          : "font-semibold text-[var(--danger)]"
+                      }
+                    >
+                      {formatCurrency(mixedTotal)} of {formatCurrency(total)}
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+
+              <Button className="h-14 w-full text-base" disabled={!canCheckout || isSubmitting} onClick={handleCheckout}>
+                {isSubmitting ? "Completando venta..." : "Completar venta"}
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
       {showCreateModal ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-xl rounded-xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-6">
-            <h3 className="text-lg font-semibold text-slate-900">Producto no encontrado</h3>
-            <p className="mt-1 text-sm text-slate-500">
-              Crea el producto para este codigo y lo agregamos al carrito.
-            </p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,39,39,0.32)] p-4 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.96)] p-6 shadow-2xl">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
+                  {createModalMode === "scanned" ? "Resultado del escaneo" : "Creación manual"}
+                </p>
+                <h3 className="mt-2 text-2xl font-semibold text-[var(--foreground)]">
+                  {createModalMode === "scanned" ? "Producto no encontrado" : "Crear producto manual"}
+                </h3>
+                <p className="mt-2 text-sm text-[var(--muted)]">
+                  {createModalMode === "scanned"
+                    ? "Creá el producto para este código y agregalo al carrito de inmediato."
+                    : "Creá un ítem manual aunque no tenga código de barras."}
+                </p>
+              </div>
+              <Badge variant="outline">
+                {createModalMode === "scanned"
+                  ? createForm.barcode || "Sin código"
+                  : "No requiere código"}
+              </Badge>
+            </div>
 
-            <form className="mt-4 grid gap-3 md:grid-cols-2" onSubmit={handleCreateFromScan}>
+            <form className="mt-6 grid gap-4 md:grid-cols-2" onSubmit={handleCreateFromScan}>
               <div className="space-y-2 md:col-span-2">
                 <Label htmlFor="modal-name">Nombre</Label>
                 <Input
@@ -359,11 +733,11 @@ export function ProductSearch({ products, onAddProduct }: ProductSearchProps) {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="modal-barcode">Barcode</Label>
+                <Label htmlFor="modal-barcode">Código de barras</Label>
                 <Input
                   id="modal-barcode"
-                  required
-                  value={createForm.barcode}
+                  placeholder="Opcional"
+                  value={createForm.barcode ?? ""}
                   onChange={(event) =>
                     setCreateForm((previous) => ({ ...previous, barcode: event.target.value }))
                   }
@@ -371,7 +745,7 @@ export function ProductSearch({ products, onAddProduct }: ProductSearchProps) {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="modal-category">Category</Label>
+                <Label htmlFor="modal-category">Categoría</Label>
                 <Select
                   id="modal-category"
                   value={createForm.category}
@@ -380,14 +754,15 @@ export function ProductSearch({ products, onAddProduct }: ProductSearchProps) {
                   }
                 >
                   <option value="general">General</option>
-                  <option value="beverages">Beverages</option>
+                  <option value="beverages">Bebidas</option>
                   <option value="snacks">Snacks</option>
-                  <option value="cleaning">Cleaning</option>
+                  <option value="cleaning">Limpieza</option>
+                  <option value="services">Servicios</option>
                 </Select>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="modal-price">Price</Label>
+                <Label htmlFor="modal-price">Precio</Label>
                 <Input
                   id="modal-price"
                   type="number"
@@ -405,7 +780,7 @@ export function ProductSearch({ products, onAddProduct }: ProductSearchProps) {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="modal-cost">Cost</Label>
+                <Label htmlFor="modal-cost">Costo</Label>
                 <Input
                   id="modal-cost"
                   type="number"
@@ -414,7 +789,10 @@ export function ProductSearch({ products, onAddProduct }: ProductSearchProps) {
                   required
                   value={createForm.cost}
                   onChange={(event) =>
-                    setCreateForm((previous) => ({ ...previous, cost: Number(event.target.value) }))
+                    setCreateForm((previous) => ({
+                      ...previous,
+                      cost: Number(event.target.value),
+                    }))
                   }
                 />
               </div>
@@ -428,15 +806,35 @@ export function ProductSearch({ products, onAddProduct }: ProductSearchProps) {
                   required
                   value={createForm.stock}
                   onChange={(event) =>
-                    setCreateForm((previous) => ({ ...previous, stock: Number(event.target.value) }))
+                    setCreateForm((previous) => ({
+                      ...previous,
+                      stock: Number(event.target.value),
+                    }))
                   }
                 />
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="modal-supplier">Supplier</Label>
+                <Label htmlFor="modal-minimum-stock">Stock mínimo</Label>
+                <Input
+                  id="modal-minimum-stock"
+                  type="number"
+                  min="0"
+                  value={createForm.minimumStock}
+                  onChange={(event) =>
+                    setCreateForm((previous) => ({
+                      ...previous,
+                      minimumStock: Number(event.target.value),
+                    }))
+                  }
+                />
+              </div>
+
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="modal-supplier">Proveedor</Label>
                 <Input
                   id="modal-supplier"
+                  placeholder="Opcional"
                   value={createForm.supplier}
                   onChange={(event) =>
                     setCreateForm((previous) => ({ ...previous, supplier: event.target.value }))
@@ -444,16 +842,19 @@ export function ProductSearch({ products, onAddProduct }: ProductSearchProps) {
                 />
               </div>
 
-              <div className="mt-2 flex justify-end gap-2 md:col-span-2">
+              <div className="md:col-span-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setShowCreateModal(false)}
+                  onClick={() => {
+                    setShowCreateModal(false);
+                    focusScannerInput();
+                  }}
                 >
                   Cancelar
                 </Button>
                 <Button type="submit" disabled={createProduct.isPending}>
-                  {createProduct.isPending ? "Guardando..." : "Crear y agregar"}
+                  {createProduct.isPending ? "Guardando..." : "Guardar y agregar"}
                 </Button>
               </div>
             </form>

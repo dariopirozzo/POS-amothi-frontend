@@ -1,8 +1,16 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { createSale, type CreateSaleInput } from "@/lib/api";
+import {
+  createSale,
+  getSaleDetail,
+  getSales,
+  retrySaleBilling,
+  type CreateSaleInput,
+  type SaleDetail,
+  type SaleSummary,
+} from "@/lib/api";
 
 export function useCreateSale() {
   const queryClient = useQueryClient();
@@ -11,10 +19,37 @@ export function useCreateSale() {
     mutationFn: (payload: CreateSaleInput) => createSale(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
-      queryClient.invalidateQueries({ queryKey: ["inventory"] });
       queryClient.invalidateQueries({ queryKey: ["analytics"] });
-      queryClient.invalidateQueries({ queryKey: ["reports"] });
       queryClient.invalidateQueries({ queryKey: ["cash-register"] });
+      queryClient.invalidateQueries({ queryKey: ["sales"] });
+    },
+  });
+}
+
+export function useSales(limit = 100) {
+  return useQuery<SaleSummary[]>({
+    queryKey: ["sales", { limit }],
+    queryFn: () => getSales(limit),
+  });
+}
+
+export function useSaleDetail(id: string | null) {
+  return useQuery<SaleDetail>({
+    queryKey: ["sales", "detail", id],
+    queryFn: () => getSaleDetail(id ?? ""),
+    enabled: Boolean(id),
+  });
+}
+
+export function useRetrySaleBilling() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (saleId: string) => retrySaleBilling(saleId),
+    onSuccess: (sale) => {
+      queryClient.invalidateQueries({ queryKey: ["sales"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.setQueryData(["sales", "detail", sale.id], sale);
     },
   });
 }

@@ -1,11 +1,11 @@
 {
-  "name": "jodAI",
-  "short_name": "jodAI",
-  "description": "Modern cloud POS and business management for small stores.",
+  "name": "Amothi",
+  "short_name": "Amothi",
+  "description": "Modern POS and operations workspace for independent stores.",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#F8FAFC",
-  "theme_color": "#2F80ED",
+  "background_color": "#EDF3EF",
+  "theme_color": "#00BFA5",
   "icons": [
     {
       "src": "/favicon.ico",

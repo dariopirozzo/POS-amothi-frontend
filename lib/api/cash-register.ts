@@ -1,19 +1,33 @@
 import { apiRequest } from "@/lib/api/client";
-import { type CashStatus } from "@/lib/api/types";
+import {
+  type CashRegisterClosure,
+  type CashRegisterOverview,
+  type CloseCashRegisterInput,
+  type OpenCashRegisterInput,
+} from "@/lib/api/types";
 
-export function getCashStatus() {
-  return apiRequest<CashStatus>("/cash-register");
+export function getCashRegisterOverview() {
+  return apiRequest<CashRegisterOverview>("/cash-register");
 }
 
-export function openCashRegister() {
-  return apiRequest<CashStatus>("/cash-register/open", {
+export function openCashRegister(payload: OpenCashRegisterInput = {}) {
+  return apiRequest<CashRegisterClosure | CashRegisterOverview["currentSession"]>("/cash-register/open", {
     method: "POST",
+    body: payload,
   });
 }
 
-export function closeCashRegister(actualCash: number) {
-  return apiRequest<CashStatus>("/cash-register/close", {
+export function closeCashRegister(sessionId: string, payload: CloseCashRegisterInput) {
+  return apiRequest<CashRegisterClosure>(`/cash-register/${sessionId}/close`, {
     method: "POST",
-    body: { actualCash },
+    body: payload,
   });
+}
+
+export function getCashRegisterClosures(limit = 100) {
+  return apiRequest<CashRegisterClosure[]>(`/cash-register/closures?limit=${limit}`);
+}
+
+export function getCashRegisterClosureDetail(id: string) {
+  return apiRequest<CashRegisterClosure>(`/cash-register/closures/${id}`);
 }

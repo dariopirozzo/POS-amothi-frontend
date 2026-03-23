@@ -11,9 +11,7 @@ export function useCreatePurchase() {
     mutationFn: (payload: CreatePurchaseInput) => createPurchase(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
-      queryClient.invalidateQueries({ queryKey: ["inventory"] });
       queryClient.invalidateQueries({ queryKey: ["analytics"] });
-      queryClient.invalidateQueries({ queryKey: ["reports"] });
     },
   });
 }

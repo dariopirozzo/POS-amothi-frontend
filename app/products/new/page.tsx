@@ -12,16 +12,16 @@ export default function NewProductPage() {
   const router = useRouter();
 
   return (
-    <AppShell title="Create Product" subtitle="Add new item to catalog">
+    <AppShell title="Nuevo producto" subtitle="Agregá un artículo al catálogo y dejalo disponible en POS">
       <ProductForm
         isLoading={createProduct.isPending}
         onSubmit={async (values) => {
           try {
             await createProduct.mutateAsync(values);
-            toast.success("Product created");
+            toast.success("Producto creado");
             router.push("/products");
           } catch {
-            toast.error("Could not create product");
+            toast.error("No se pudo crear el producto");
           }
         }}
       />

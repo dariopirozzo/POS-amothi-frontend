@@ -1,10 +1,16 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
 
 type CartItem = {
@@ -33,22 +39,33 @@ export function CartPanel({
   onRemove,
   onCheckout,
 }: CartPanelProps) {
+  const itemCount = items.reduce((acc, item) => acc + item.quantity, 0);
+
   return (
-    <Card className="h-full">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Cart</CardTitle>
+    <Card className="min-w-0 overflow-hidden xl:sticky xl:top-[112px]">
+      <CardHeader className="relative">
+        <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,#455A64_0%,#00BFA5_55%,#FFB300_100%)]" />
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <CardDescription>Checkout</CardDescription>
+            <CardTitle className="text-3xl">Cart</CardTitle>
+          </div>
+          <Badge variant="secondary">{itemCount} items</Badge>
+        </div>
       </CardHeader>
-      <CardContent className="flex h-[calc(100%-72px)] flex-col">
-        <div className="flex-1 space-y-3 overflow-y-auto">
+      <CardContent className="space-y-5">
+        <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
           {items.map((item) => (
             <div
               key={item.product.id}
-              className="rounded-lg border border-slate-200 p-3"
+              className="rounded-[24px] border border-[var(--border)] bg-white/82 p-4"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-medium text-slate-900">{item.product.name}</p>
-                  <p className="mt-1 text-xs text-slate-500">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-base font-semibold text-[var(--foreground)]">
+                    {item.product.name}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--muted)]">
                     Unit {formatCurrency(item.price)}
                   </p>
                 </div>
@@ -62,18 +79,29 @@ export function CartPanel({
                 </Button>
               </div>
 
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <div className="flex w-24 items-center gap-2">
-                  <Input
-                    type="number"
-                    min={1}
-                    value={item.quantity}
-                    onChange={(event) =>
-                      onUpdateQuantity(item.product.id, Number(event.target.value) || 1)
-                    }
-                  />
+              <div className="mt-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 rounded-[20px] border border-[var(--border)] bg-[var(--card)] p-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9 rounded-xl"
+                    onClick={() => onUpdateQuantity(item.product.id, Math.max(1, item.quantity - 1))}
+                  >
+                    <Minus className="h-4 w-4" />
+                  </Button>
+                  <span className="w-8 text-center text-sm font-semibold text-[var(--foreground)]">
+                    {item.quantity}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9 rounded-xl"
+                    onClick={() => onUpdateQuantity(item.product.id, item.quantity + 1)}
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
                 </div>
-                <p className="text-sm font-semibold text-slate-900">
+                <p className="text-sm font-semibold text-[var(--foreground)]">
                   {formatCurrency(item.price * item.quantity)}
                 </p>
               </div>
@@ -81,22 +109,22 @@ export function CartPanel({
           ))}
 
           {items.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+            <div className="rounded-[24px] border border-dashed border-[var(--border-strong)] bg-white/60 p-8 text-center text-sm text-[var(--muted)]">
               Cart is empty
             </div>
           ) : null}
         </div>
 
-        <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
-          <div className="flex items-center justify-between text-base font-semibold text-slate-900">
+        <div className="space-y-4 rounded-[28px] border border-[var(--border)] bg-white/86 p-4">
+          <div className="flex items-center justify-between text-base font-semibold text-[var(--foreground)]">
             <span>Total</span>
             <span>{formatCurrency(total)}</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             <Button
               className="w-full"
-              variant="success"
+              variant="default"
               disabled={items.length === 0}
               onClick={() => onCheckout("cash")}
             >
@@ -112,7 +140,7 @@ export function CartPanel({
             </Button>
             <Button
               className="w-full"
-              variant="secondary"
+              variant="outline"
               disabled={items.length === 0}
               onClick={() => onCheckout("card")}
             >

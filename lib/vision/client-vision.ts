@@ -80,7 +80,7 @@ export async function detectBarcodeOnDevice(file: File): Promise<BarcodeDetectio
 
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve();
-      image.onerror = () => reject(new Error("Could not load image for barcode detection."));
+      image.onerror = () => reject(new Error("No se pudo cargar la imagen para detectar el código."));
     });
 
     const reader = new BrowserMultiFormatReader();

@@ -1,5 +1,5 @@
 {
-  "name": "jodai",
+  "name": "amothi",
   "version": "0.1.0",
   "private": true,
   "engines": {
@@ -7,6 +7,8 @@
   },
   "scripts": {
     "dev": "next dev --webpack",
+    "dev:backend": "npm --prefix ../jodai-backend run dev",
+    "dev:stack": "concurrently -n backend,frontend -c green,blue \"npm run dev:backend\" \"npm run dev\"",
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint"
@@ -19,9 +21,11 @@
     "chart.js": "^4.5.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "jspdf": "^4.2.1",
     "lucide-react": "^0.577.0",
     "next": "16.1.6",
     "next-pwa": "^5.6.0",
+    "qrcode": "^1.5.4",
     "react": "19.2.3",
     "react-chartjs-2": "^5.3.1",
     "react-dom": "19.2.3",
@@ -33,8 +37,10 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "concurrently": "^9.2.1",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
     "tailwindcss": "^4",

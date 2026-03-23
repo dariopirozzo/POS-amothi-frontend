@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 
 import { NAV_ITEMS } from "@/components/layout/nav-items";
 import { Button } from "@/components/ui/button";
@@ -20,31 +20,36 @@ export function Sidebar({ mobile = false }: SidebarProps) {
   return (
     <aside
       className={cn(
-        "flex h-full w-[260px] flex-col border-r border-slate-200 bg-white",
-        mobile && "w-full",
+        "flex h-full w-full min-w-0 flex-col rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.9)] p-4 shadow-[0_24px_50px_-36px_rgba(28,39,39,0.34)] backdrop-blur",
+        mobile && "rounded-none border-0 bg-[var(--background)] shadow-none",
       )}
     >
-      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-        <div>
-          <p className="text-lg font-semibold text-slate-900">jodAI</p>
-          <p className="text-xs text-slate-500">Cloud POS & Management</p>
-        </div>
-        {mobile ? (
+      {mobile ? (
+        <div className="mb-4 flex justify-end">
           <Button
-            variant="ghost"
+            variant="outline"
             size="icon"
             onClick={() => setMobileSidebarOpen(false)}
-            aria-label="Close navigation"
+            aria-label="Cerrar navegación"
           >
             <X className="h-5 w-5" />
           </Button>
-        ) : null}
+        </div>
+      ) : null}
+
+      <div className={cn("mb-6 px-2", mobile && "pt-1")}>
+        <Link href="/dashboard" onClick={() => setMobileSidebarOpen(false)} className="block">
+          <h2 className="font-[family:var(--font-brand)] text-[2.7rem] font-bold leading-none tracking-[0.01em] text-[var(--primary)] drop-shadow-[0_4px_0_rgba(8,137,123,0.24)]">
+            Amothi
+          </h2>
+          <div className="mt-3 h-px w-20 bg-[linear-gradient(90deg,rgba(0,191,165,0.95)_0%,rgba(0,191,165,0.1)_100%)]" />
+        </Link>
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+      <nav className="flex-1 space-y-2 overflow-y-auto" aria-label="Navegación principal">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const isActive = pathname === item.href;
+          const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
 
           return (
             <Link
@@ -52,22 +57,35 @@ export function Sidebar({ mobile = false }: SidebarProps) {
               href={item.href}
               onClick={() => setMobileSidebarOpen(false)}
               className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition",
+                "group flex items-center justify-between rounded-[22px] border px-4 py-3 transition-all duration-200",
                 isActive
-                  ? "bg-[#2F80ED]/10 text-[#2F80ED]"
-                  : "text-slate-600 hover:bg-slate-100",
+                  ? "border-[rgba(0,191,165,0.18)] bg-[rgba(0,191,165,0.12)] text-[var(--primary-strong)]"
+                  : "border-transparent bg-transparent text-[var(--secondary)] hover:border-[var(--border)] hover:bg-white/72",
               )}
             >
-              <Icon className="h-4 w-4" />
-              <span>{item.label}</span>
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className={cn(
+                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border transition-colors",
+                    isActive
+                      ? "border-transparent bg-[var(--primary-strong)] text-white"
+                      : "border-[var(--border)] bg-white/84 text-[var(--secondary)] group-hover:border-[var(--primary)]/30",
+                  )}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <span className="truncate text-sm font-medium">{item.label}</span>
+              </div>
+              <ChevronRight
+                className={cn(
+                  "h-4 w-4 transition-transform group-hover:translate-x-0.5",
+                  isActive ? "text-[var(--primary-strong)]" : "text-[var(--muted)]",
+                )}
+              />
             </Link>
           );
         })}
       </nav>
-
-      <div className="border-t border-slate-200 p-4 text-xs text-slate-500">
-        API: {process.env.NEXT_PUBLIC_API_URL ?? "/api (mock built-in)"}
-      </div>
     </aside>
   );
 }

@@ -10,9 +10,15 @@ type CartItem = {
   price: number;
 };
 
+type PendingBarcodeScan = {
+  id: string;
+  code: string;
+};
+
 type AppState = {
   cart: CartItem[];
   mobileSidebarOpen: boolean;
+  pendingBarcodeScan: PendingBarcodeScan | null;
   addToCart: (product: Product) => void;
   removeFromCart: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
@@ -20,11 +26,14 @@ type AppState = {
   cartTotal: () => number;
   cartCount: () => number;
   setMobileSidebarOpen: (open: boolean) => void;
+  queuePendingBarcodeScan: (code: string) => void;
+  clearPendingBarcodeScan: (id?: string) => void;
 };
 
 export const useStore = create<AppState>((set, get) => ({
   cart: [],
   mobileSidebarOpen: false,
+  pendingBarcodeScan: null,
 
   addToCart: (product) => {
     set((state) => {
@@ -72,4 +81,30 @@ export const useStore = create<AppState>((set, get) => ({
   cartCount: () => get().cart.reduce((acc, item) => acc + item.quantity, 0),
 
   setMobileSidebarOpen: (open) => set({ mobileSidebarOpen: open }),
+
+  queuePendingBarcodeScan: (code) =>
+    set({
+      pendingBarcodeScan: {
+        id:
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        code,
+      },
+    }),
+
+  clearPendingBarcodeScan: (id) =>
+    set((state) => {
+      if (!state.pendingBarcodeScan) {
+        return state;
+      }
+
+      if (id && state.pendingBarcodeScan.id !== id) {
+        return state;
+      }
+
+      return {
+        pendingBarcodeScan: null,
+      };
+    }),
 }));

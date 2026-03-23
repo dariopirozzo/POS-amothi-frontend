@@ -2,13 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  getApiBaseUrl,
-  type AnalyticsResponse,
-  type InventoryItem,
-  type LiveEvent,
-  type Product,
-} from "@/lib/api";
+import { getApiBaseUrl, type LiveEvent } from "@/lib/api";
 
 function getWebSocketUrl() {
   if (process.env.NEXT_PUBLIC_WS_URL) {
@@ -41,45 +35,6 @@ export function LiveUpdatesProvider({ children }: { children: React.ReactNode })
     let closedManually = false;
     let socket: WebSocket | null = null;
 
-    const applyStockUpdate = (productId: string, stock: number) => {
-      queryClient.setQueryData<Product[]>(["products"], (previous) => {
-        if (!previous) {
-          return previous;
-        }
-
-        return previous.map((product) =>
-          product.id === productId ? { ...product, stock } : product,
-        );
-      });
-
-      queryClient.setQueryData<InventoryItem[]>(["inventory"], (previous) => {
-        if (!previous) {
-          return previous;
-        }
-
-        return previous.map((entry) =>
-          entry.id === productId ? { ...entry, stock } : entry,
-        );
-      });
-    };
-
-    const applySaleUpdate = (amount: number) => {
-      queryClient.setQueryData<AnalyticsResponse>(["analytics", "dashboard"], (previous) => {
-        if (!previous) {
-          return previous;
-        }
-
-        return {
-          ...previous,
-          metrics: {
-            ...previous.metrics,
-            todaySales: previous.metrics.todaySales + amount,
-            monthSales: previous.metrics.monthSales + amount,
-          },
-        };
-      });
-    };
-
     const connect = () => {
       socket = new WebSocket(webSocketUrl);
 
@@ -88,13 +43,14 @@ export function LiveUpdatesProvider({ children }: { children: React.ReactNode })
           const message = JSON.parse(event.data) as LiveEvent;
 
           if (message.type === "sale.created") {
-            applySaleUpdate(message.payload.amount);
-            queryClient.invalidateQueries({ queryKey: ["reports"] });
+            queryClient.invalidateQueries({ queryKey: ["analytics"] });
+            queryClient.invalidateQueries({ queryKey: ["sales"] });
+            queryClient.invalidateQueries({ queryKey: ["cash-register"] });
             return;
           }
 
           if (message.type === "stock.updated") {
-            applyStockUpdate(message.payload.productId, message.payload.stock);
+            queryClient.invalidateQueries({ queryKey: ["products"] });
             return;
           }
         } catch {

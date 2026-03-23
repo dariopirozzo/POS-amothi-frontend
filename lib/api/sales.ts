@@ -1,13 +1,28 @@
 import { apiRequest } from "@/lib/api/client";
-import { type CreateSaleInput } from "@/lib/api/types";
+import { type CreateSaleInput, type SaleDetail, type SaleDetailItem, type SaleSummary } from "@/lib/api/types";
+
+export type CreateSaleResponse = {
+  sale: SaleDetail;
+  items: SaleDetailItem[];
+};
 
 export function createSale(payload: CreateSaleInput) {
-  return apiRequest<{ id: string; status: string }>("/sales", {
+  return apiRequest<CreateSaleResponse>("/sales", {
     method: "POST",
     body: payload,
   });
 }
 
-export function getTodaysSales() {
-  return apiRequest<{ total: number; transactions: number }>("/sales/today");
+export function getSales(limit = 100) {
+  return apiRequest<SaleSummary[]>(`/sales?limit=${limit}`);
+}
+
+export function getSaleDetail(id: string) {
+  return apiRequest<SaleDetail>(`/sales/${id}`);
+}
+
+export function retrySaleBilling(id: string) {
+  return apiRequest<SaleDetail>(`/sales/${id}/retry-billing`, {
+    method: "POST",
+  });
 }

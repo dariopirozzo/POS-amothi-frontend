@@ -1,14 +1,33 @@
 export type Product = {
   id: string;
   name: string;
-  barcode: string;
+  barcode?: string;
   price: number;
   cost: number;
   stock: number;
   category?: string;
   supplier?: string;
-  minimumStock?: number;
-  soldCount?: number;
+  minimumStock: number;
+  soldCount: number;
+};
+
+export type AuthUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: "admin" | "employee";
+  businessId: string;
+  createdAt: string;
+};
+
+export type AuthSession = {
+  token: string;
+  user: AuthUser;
+};
+
+export type LoginInput = {
+  email: string;
+  password: string;
 };
 
 export type DashboardMetrics = {
@@ -16,6 +35,11 @@ export type DashboardMetrics = {
   monthSales: number;
   lowStockProducts: number;
   topSellingProduct: string;
+  cashPeriodSales: number;
+  salesCountToday: number;
+  productsSoldToday: number;
+  averageTicket: number;
+  hasOpenCashRegister: boolean;
 };
 
 export type SalesByDay = {
@@ -41,22 +65,271 @@ export type CartItem = {
   price: number;
 };
 
+export type InvoiceType = "consumer_final" | "fiscal_ticket";
+export type SinglePaymentMethod = "cash" | "transfer" | "credit_card" | "debit_card";
+export type PaymentMethod = SinglePaymentMethod | "mixed";
+export type TicketStatus = "not_requested" | "ready" | "printed";
+export type BillingStatus = "not_applicable" | "pending" | "billed";
+
+export type PaymentAllocation = {
+  method: SinglePaymentMethod;
+  amount: number;
+};
+
 export type CreateSaleInput = {
-  paymentMethod: "cash" | "transfer" | "card" | "mercadopago";
+  invoiceType?: InvoiceType;
+  paymentMethod: PaymentMethod;
+  paymentBreakdown?: PaymentAllocation[];
+  printRequested?: boolean;
   items: Array<{
     productId: string;
     quantity: number;
     price: number;
   }>;
+};
+
+export type SaleSessionSummary = {
+  id: string;
+  status: "open" | "closed";
+  openedAt: string;
+  closedAt: string | null;
+};
+
+export type FiscalInvoiceData = {
+  provider: "arca";
+  pointOfSale: number;
+  voucherType: number;
+  voucherNumber: number;
+  cae: string;
+  caeDueDate: string;
+  documentType: number;
+  documentNumber: number;
+  total: number;
+  currency: string;
+  pdfUrl?: string | null;
+};
+
+export type SaleSummary = {
+  id: string;
+  ticketNumber: number | null;
+  total: number;
+  createdAt: string;
+  invoiceType: InvoiceType;
+  paymentMethod: PaymentMethod;
+  paymentBreakdown: PaymentAllocation[];
+  itemCount: number;
+  ticketStatus: TicketStatus;
+  billingStatus: BillingStatus;
+  billingError: string | null;
+  fiscalInvoice: FiscalInvoiceData | null;
+  soldBy: CashRegisterOperator | null;
+  cashRegisterSession: SaleSessionSummary | null;
+  ticketPayload: Record<string, unknown> | null;
+};
+
+export type SaleDetailItem = {
+  id: string;
+  productId: string;
+  name: string;
+  barcode?: string;
+  quantity: number;
+  price: number;
   total: number;
 };
 
-export type InventoryItem = {
+export type SaleDetail = SaleSummary & {
+  items: SaleDetailItem[];
+};
+
+export type CashPaymentTotals = Record<SinglePaymentMethod, number>;
+
+export type CashRegisterOperator = {
   id: string;
-  product: string;
+  name: string;
+  email: string;
+};
+
+export type CashRegisterSession = {
+  id: string;
+  status: "open" | "closed";
+  openingCash: number;
+  expectedCash: number;
+  actualCash: number | null;
+  difference: number | null;
+  salesCount: number;
+  salesTotal: number;
+  paymentTotals: CashPaymentTotals;
+  openedAt: string;
+  closedAt: string | null;
+  closureTicketPayload: Record<string, unknown> | null;
+};
+
+export type CashRegisterClosure = CashRegisterSession & {
+  openedBy: CashRegisterOperator | null;
+  closedBy: CashRegisterOperator | null;
+};
+
+export type CashRegisterSessionSummary = {
+  openedAt: string | null;
+  salesCount: number;
+  salesTotal: number;
+  paymentTotals: CashPaymentTotals;
+  openingCash: number;
+  expectedCash: number;
+};
+
+export type CashRegisterOverview = {
+  currentSession: CashRegisterSession | null;
+  currentSessionSummary: CashRegisterSessionSummary;
+};
+
+export type OpenCashRegisterInput = {
+  openingCash?: number;
+  trigger?: "manual" | "automatic";
+};
+
+export type CloseCashRegisterInput = {
+  actualCash: number;
+};
+
+export type SettingsProfile = {
+  id: string;
+  name: string;
+  email: string;
+  role: "admin" | "employee";
+  createdAt: string;
+};
+
+export type SettingsBusiness = {
+  id: string;
+  name: string;
+  address: string;
+  taxRate: number;
+  arcaCuil: string;
+  arcaToken: string;
+  hasArcaToken: boolean;
+  arcaTokenUpdatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SettingsResponse = {
+  profile: SettingsProfile;
+  business: SettingsBusiness;
+};
+
+export type AfipTestTicketResponse = {
+  environment: "testing" | "production";
+  issuedAt: string;
+  fiscalInvoice: FiscalInvoiceData;
+  requestData: {
+    cuit: number;
+    pointOfSale: number;
+    voucherType: number;
+    documentType: number;
+    documentNumber: number;
+    conditionIvaReceptorId: number;
+    total: number;
+    currency: "PES";
+  };
+};
+
+export type NotificationSeverity = "info" | "warning" | "critical" | "success";
+
+export type BillingFailureNotification = {
+  id: string;
+  type: "billing_failure";
+  severity: "critical";
+  title: string;
+  body: string;
+  createdAt: string;
+  saleId: string;
+  total: number;
+  invoiceType: InvoiceType;
+};
+
+export type LowStockNotification = {
+  id: string;
+  type: "low_stock";
+  severity: "warning";
+  title: string;
+  body: string;
+  createdAt: string;
+  productId: string;
   stock: number;
   minimumStock: number;
-  supplier: string;
+  shortage: number;
+};
+
+export type SettingsChangeNotification = {
+  id: string;
+  type: "settings_change";
+  severity: "info";
+  title: string;
+  body: string;
+  createdAt: string;
+};
+
+export type DeveloperMessageNotification = {
+  id: string;
+  type: "developer_message";
+  severity: NotificationSeverity;
+  title: string;
+  body: string;
+  createdAt: string;
+  startsAt: string;
+  expiresAt: string | null;
+  sentBy: string;
+  actionLabel: string | null;
+  actionPath: string | null;
+  businessId: string | null;
+};
+
+export type SystemEventNotification = {
+  id: string;
+  type: "system_event";
+  severity: NotificationSeverity;
+  title: string;
+  body: string;
+  createdAt: string;
+  actionLabel: string | null;
+  actionPath: string | null;
+  category: "cash_register";
+};
+
+export type NotificationsResponse = {
+  generatedAt: string;
+  summary: {
+    total: number;
+    billingFailures: number;
+    lowStockProducts: number;
+    settingsChanges: number;
+    developerMessages: number;
+    systemEvents: number;
+  };
+  sections: {
+    billingFailures: BillingFailureNotification[];
+    lowStock: LowStockNotification[];
+    settingsChanges: SettingsChangeNotification[];
+    developerMessages: DeveloperMessageNotification[];
+    systemEvents: SystemEventNotification[];
+  };
+};
+
+export type UpdateProfileInput = {
+  name?: string;
+  email?: string;
+};
+
+export type ChangePasswordInput = {
+  currentPassword: string;
+  newPassword: string;
+};
+
+export type UpdateBusinessSettingsInput = {
+  taxRate?: number;
+  arcaCuil?: string;
+  arcaToken?: string;
 };
 
 export type CreatePurchaseInput = {
@@ -65,20 +338,6 @@ export type CreatePurchaseInput = {
   quantity: number;
   price: number;
   invoiceImageUrl?: string;
-};
-
-export type CashStatus = {
-  expectedCash: number;
-  actualCash: number;
-  difference: number;
-  isOpen: boolean;
-};
-
-export type AiMessage = {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  createdAt: string;
 };
 
 export type InvoiceOcrItem = {
@@ -109,6 +368,7 @@ export type LiveSaleEvent = {
   type: "sale.created";
   payload: {
     amount: number;
+    saleId?: string;
     productIds?: string[];
   };
 };

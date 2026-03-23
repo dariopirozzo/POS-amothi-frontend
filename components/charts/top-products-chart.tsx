@@ -16,10 +16,11 @@ export function TopProductsChart({ labels, values }: TopProductsChartProps) {
         labels,
         datasets: [
           {
-            label: "Top products",
+            label: "Productos más vendidos",
             data: values,
-            backgroundColor: ["#2F80ED", "#27AE60", "#F2C94C", "#56CCF2", "#6FCF97"],
-            borderRadius: 10,
+            backgroundColor: ["#00BFA5", "#455A64", "#FFB300", "#00A393", "#7A8B84"],
+            borderRadius: 14,
+            borderSkipped: false,
           },
         ],
       }}
@@ -36,10 +37,16 @@ export function TopProductsChart({ labels, values }: TopProductsChartProps) {
             grid: {
               display: false,
             },
+            ticks: {
+              color: "#6D7B74",
+            },
           },
           y: {
             grid: {
-              color: "rgba(148, 163, 184, 0.2)",
+              color: "rgba(69, 90, 100, 0.12)",
+            },
+            ticks: {
+              color: "#6D7B74",
             },
           },
         },

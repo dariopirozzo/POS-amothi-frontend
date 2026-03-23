@@ -30,11 +30,13 @@ export function useUsbBarcodeScanner({
     let sequenceStart = 0;
     let lastCharAt = 0;
     let resetTimer: number | undefined;
+    let suppressNextChar = false;
 
     const resetBuffer = () => {
       buffer = "";
       sequenceStart = 0;
       lastCharAt = 0;
+      suppressNextChar = false;
 
       if (resetTimer) {
         window.clearTimeout(resetTimer);
@@ -82,15 +84,24 @@ export function useUsbBarcodeScanner({
         return;
       }
 
+      if (suppressNextChar) {
+        event.preventDefault();
+      }
+
       if (lastCharAt && now - lastCharAt > maxInterCharDelayMs) {
         buffer = event.key;
         sequenceStart = now;
+        suppressNextChar = false;
       } else {
         if (!sequenceStart) {
           sequenceStart = now;
         }
 
         buffer += event.key;
+
+        if (buffer.length >= 2) {
+          suppressNextChar = true;
+        }
       }
 
       lastCharAt = now;

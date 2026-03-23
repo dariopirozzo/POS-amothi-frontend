@@ -16,12 +16,16 @@ export function SalesLineChart({ labels, values }: SalesLineChartProps) {
         labels,
         datasets: [
           {
-            label: "Sales",
+            label: "Ventas",
             data: values,
-            borderColor: "#2F80ED",
-            backgroundColor: "rgba(47, 128, 237, 0.15)",
+            borderColor: "#00BFA5",
+            backgroundColor: "rgba(0, 191, 165, 0.16)",
             fill: true,
-            tension: 0.35,
+            pointBackgroundColor: "#00897B",
+            pointBorderColor: "#ffffff",
+            pointHoverRadius: 5,
+            pointRadius: 3,
+            tension: 0.38,
           },
         ],
       }}
@@ -38,10 +42,16 @@ export function SalesLineChart({ labels, values }: SalesLineChartProps) {
             grid: {
               display: false,
             },
+            ticks: {
+              color: "#6D7B74",
+            },
           },
           y: {
             grid: {
-              color: "rgba(148, 163, 184, 0.2)",
+              color: "rgba(69, 90, 100, 0.12)",
+            },
+            ticks: {
+              color: "#6D7B74",
             },
           },
         },

@@ -1,12 +1,14 @@
 "use client";
 
+import { useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
 
-import { CartPanel } from "@/components/pos/cart-panel";
-import { ProductSearch } from "@/components/pos/product-search";
 import { AppShell } from "@/components/layout/app-shell";
-import { Card, CardContent } from "@/components/ui/card";
+import { ProductSearch } from "@/components/pos/product-search";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ApiError, type InvoiceType, type PaymentAllocation, type PaymentMethod } from "@/lib/api";
+import { useCashRegisterOverview, useOpenCashRegister } from "@/lib/hooks/use-cash-register";
+import { deliverSaleReceipt } from "@/lib/printing/sale-receipt";
 import { useProducts } from "@/lib/hooks/use-products";
 import { useCreateSale } from "@/lib/hooks/use-sales";
 import { useStore } from "@/store/useStore";
@@ -14,68 +16,186 @@ import { useStore } from "@/store/useStore";
 export default function PosPage() {
   const { data: products, isLoading } = useProducts();
   const createSale = useCreateSale();
-  const {
-    cart,
-    addToCart,
-    removeFromCart,
-    updateQuantity,
-    clearCart,
-    cartTotal,
-    cartCount,
-  } = useStore();
+  const cashRegisterOverview = useCashRegisterOverview();
+  const openCashRegister = useOpenCashRegister();
+  const { cart, addToCart, removeFromCart, updateQuantity, clearCart, cartTotal } = useStore();
+  const openingCashPromiseRef = useRef<Promise<void> | null>(null);
+  const productMap = useMemo(
+    () => new Map((products ?? []).map((product) => [product.id, product])),
+    [products],
+  );
 
-  const handleCheckout = async (
-    paymentMethod: "cash" | "transfer" | "card" | "mercadopago",
-  ) => {
-    if (!cart.length) {
-      toast.error("Add products to the cart");
+  const ensureCashRegisterOpen = useCallback(async () => {
+    if (cashRegisterOverview.data?.currentSession) {
       return;
     }
 
-    const payload = {
-      paymentMethod,
-      items: cart.map((item) => ({
-        productId: item.product.id,
-        quantity: item.quantity,
-        price: item.price,
-      })),
-      total: cartTotal(),
-    };
+    if (openingCashPromiseRef.current) {
+      return openingCashPromiseRef.current;
+    }
+
+    openingCashPromiseRef.current = openCashRegister
+      .mutateAsync({ openingCash: 0, trigger: "automatic" })
+      .then(() => {
+        toast.success("Caja abierta automáticamente para continuar con la venta.");
+      })
+      .catch(async (error) => {
+        if (error instanceof ApiError && error.status === 409) {
+          await cashRegisterOverview.refetch();
+          return;
+        }
+
+        throw error;
+      })
+      .finally(() => {
+        openingCashPromiseRef.current = null;
+      });
+
+    return openingCashPromiseRef.current;
+  }, [cashRegisterOverview, openCashRegister]);
+
+  const syncOrRejectCart = () => {
+    for (const item of cart) {
+      const latest = productMap.get(item.product.id);
+
+      if (!latest) {
+        removeFromCart(item.product.id);
+        toast.error(`El producto ${item.product.name} ya no existe. Lo saqué del carrito.`);
+        return false;
+      }
+
+      if (latest.stock <= 0) {
+        removeFromCart(item.product.id);
+        toast.error(`${latest.name} no tiene stock disponible. Lo saqué del carrito.`);
+        return false;
+      }
+
+      if (item.quantity > latest.stock) {
+        updateQuantity(item.product.id, latest.stock);
+        toast.error(
+          `${latest.name} solo tiene ${latest.stock} unidades disponibles. Ajusté la cantidad en el carrito.`,
+        );
+        return false;
+      }
+    }
+
+    return true;
+  };
+
+  const handleAddProduct = async (productId: string) => {
+    const latest = productMap.get(productId);
+
+    if (!latest) {
+      toast.error("El producto ya no está disponible.");
+      return;
+    }
+
+    const cartItem = cart.find((item) => item.product.id === productId);
+    const nextQuantity = (cartItem?.quantity ?? 0) + 1;
+
+    if (latest.stock < nextQuantity) {
+      toast.error(
+        latest.stock > 0
+          ? `${latest.name} solo tiene ${latest.stock} unidades disponibles.`
+          : `${latest.name} no tiene stock disponible.`,
+      );
+      return;
+    }
+
+    await ensureCashRegisterOpen();
+    addToCart(latest);
+  };
+
+  const handleUpdateQuantity = (productId: string, quantity: number) => {
+    const latest = productMap.get(productId);
+
+    if (!latest) {
+      removeFromCart(productId);
+      toast.error("El producto ya no existe. Lo saqué del carrito.");
+      return;
+    }
+
+    if (latest.stock <= 0) {
+      removeFromCart(productId);
+      toast.error(`${latest.name} se quedó sin stock. Lo saqué del carrito.`);
+      return;
+    }
+
+    const nextQuantity = Math.max(1, Math.min(quantity, latest.stock));
+
+    if (nextQuantity !== quantity) {
+      toast.error(`${latest.name} solo tiene ${latest.stock} unidades disponibles.`);
+    }
+
+    updateQuantity(productId, nextQuantity);
+  };
+
+  const handleCheckout = async (payload: {
+    invoiceType: InvoiceType;
+    paymentMethod: PaymentMethod;
+    paymentBreakdown?: PaymentAllocation[];
+    printRequested?: boolean;
+  }) => {
+    if (!cart.length) {
+      toast.error("Agregá productos al carrito");
+      return;
+    }
+
+    if (!syncOrRejectCart()) {
+      return;
+    }
 
     try {
-      await createSale.mutateAsync(payload);
+      await ensureCashRegisterOpen();
+
+      const result = await createSale.mutateAsync({
+        invoiceType: payload.invoiceType,
+        paymentMethod: payload.paymentMethod,
+        paymentBreakdown: payload.paymentBreakdown,
+        printRequested: payload.printRequested,
+        items: cart.map((item) => ({
+          productId: item.product.id,
+          quantity: item.quantity,
+          price: item.price,
+        })),
+      });
+
+      const delivery = await deliverSaleReceipt(result.sale);
       clearCart();
-      toast.success("Sale registered successfully");
-    } catch {
-      toast.error("Could not register sale. Check API connection.");
+
+      if (result.sale.invoiceType === "fiscal_ticket" && result.sale.billingStatus === "pending") {
+        toast.warning(
+          result.sale.billingError ??
+            "Falló la conexión con ARCA. La venta quedó pendiente de facturación.",
+        );
+      } else if (delivery.mode === "pdf") {
+        toast.success("Venta registrada. Se descargó el PDF del ticket.");
+      } else {
+        toast.success("Venta registrada. Se abrió la impresión del ticket.");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo registrar la venta";
+      toast.error(message);
     }
   };
 
   return (
-    <AppShell title="Point of Sale" subtitle={`Current cart items: ${cartCount()}`}>
+    <AppShell title="POS" subtitle="Un flujo de caja para escanear, facturar y cobrar">
       {isLoading ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          <Skeleton className="h-[620px]" />
-          <Skeleton className="h-[620px]" />
-        </div>
+        <Skeleton className="h-[760px]" />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          <ProductSearch products={products ?? []} onAddProduct={addToCart} />
-          <CartPanel
-            items={cart}
-            total={cartTotal()}
-            onUpdateQuantity={updateQuantity}
-            onRemove={removeFromCart}
-            onCheckout={handleCheckout}
-          />
-        </div>
+        <ProductSearch
+          products={products ?? []}
+          cart={cart}
+          total={cartTotal()}
+          isSubmitting={createSale.isPending}
+          onAddProduct={(product) => handleAddProduct(product.id)}
+          onUpdateQuantity={handleUpdateQuantity}
+          onRemove={removeFromCart}
+          onClearCart={clearCart}
+          onCheckout={handleCheckout}
+        />
       )}
-
-      {createSale.isPending ? (
-        <Card className="mt-4">
-          <CardContent className="p-4 text-sm text-slate-600">Processing payment...</CardContent>
-        </Card>
-      ) : null}
     </AppShell>
   );
 }

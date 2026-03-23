@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Fredoka, Inter } from "next/font/google";
 
 import { AppProviders } from "@/app/providers";
 import "@/app/globals.css";
@@ -9,22 +9,28 @@ const inter = Inter({
   variable: "--font-inter",
 });
 
+const brandFont = Fredoka({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  variable: "--font-brand",
+});
+
 export const metadata: Metadata = {
   title: {
-    default: "jodAI",
-    template: "%s | jodAI",
+    default: "Amothi",
+    template: "%s | Amothi",
   },
-  description: "Modern cloud POS and business management frontend.",
+  description: "Amothi is a modern retail operating system for small stores.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "jodAI",
+    title: "Amothi",
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#2F80ED",
+  themeColor: "#00BFA5",
 };
 
 export default function RootLayout({
@@ -34,7 +40,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} antialiased`}>
+      <body className={`${inter.variable} ${brandFont.variable} antialiased`}>
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

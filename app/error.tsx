@@ -16,12 +16,21 @@ export default function Error({
   }, [error]);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F8FAFC] p-4 text-center">
-      <h2 className="text-xl font-semibold text-slate-900">Something went wrong</h2>
-      <p className="max-w-md text-sm text-slate-500">
-        The application hit an unexpected error while loading this screen.
-      </p>
-      <Button onClick={() => reset()}>Try again</Button>
+    <div className="flex min-h-screen items-center justify-center p-4">
+      <div className="w-full max-w-xl rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.92)] p-8 text-center shadow-[0_22px_50px_-36px_rgba(28,39,39,0.35)] backdrop-blur">
+        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--muted)]">
+          Amothi
+        </p>
+        <h2 className="mt-4 text-3xl font-semibold text-[var(--foreground)]">
+          Something went wrong
+        </h2>
+        <p className="mx-auto mt-3 max-w-md text-sm text-[var(--muted)]">
+          The application hit an unexpected error while loading this screen.
+        </p>
+        <Button className="mt-6" onClick={() => reset()}>
+          Try again
+        </Button>
+      </div>
     </div>
   );
 }

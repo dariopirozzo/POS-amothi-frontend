@@ -1,6 +1,5 @@
 "use client";
 
-import { Upload } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -8,210 +7,367 @@ import { AppShell } from "@/components/layout/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useCreatePurchase } from "@/lib/hooks/use-purchases";
-import { useExtractInvoiceWithVision } from "@/lib/hooks/use-vision";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useRetrySaleBilling, useSaleDetail, useSales } from "@/lib/hooks/use-sales";
+import { downloadSaleReceiptPdf, tryPrintSaleReceipt } from "@/lib/printing/sale-receipt";
+import { formatCurrency } from "@/lib/utils";
+
+const PAYMENT_LABELS = {
+  cash: "Efectivo",
+  transfer: "Transferencia",
+  credit_card: "Tarjeta de crédito",
+  debit_card: "Tarjeta de débito",
+  mixed: "Mixto",
+} as const;
+
+function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat("es-AR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+const BILLING_BADGES = {
+  billed: { label: "Facturado", variant: "success" as const },
+  pending: { label: "Pendiente", variant: "warning" as const },
+  not_applicable: { label: "No fiscal", variant: "outline" as const },
+};
 
 export default function PurchasesPage() {
-  const [supplier, setSupplier] = useState("");
-  const [products, setProducts] = useState("");
-  const [quantity, setQuantity] = useState(1);
-  const [price, setPrice] = useState(0);
-  const [invoiceImageUrl, setInvoiceImageUrl] = useState("");
-  const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
-  const [ocrTextPreview, setOcrTextPreview] = useState("");
-  const [detectedBarcodes, setDetectedBarcodes] = useState<string[]>([]);
+  const { data: sales, isLoading, isError } = useSales();
+  const retryBilling = useRetrySaleBilling();
+  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
+  const saleDetail = useSaleDetail(selectedSaleId);
 
-  const createPurchase = useCreatePurchase();
-  const extractInvoice = useExtractInvoiceWithVision();
-
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
+  const handleRetryBilling = async (saleId: string) => {
     try {
-      await createPurchase.mutateAsync({
-        supplier,
-        products,
-        quantity,
-        price,
-        invoiceImageUrl,
-      });
-      toast.success("Purchase registered");
-      setSupplier("");
-      setProducts("");
-      setQuantity(1);
-      setPrice(0);
-      setInvoiceImageUrl("");
-      setInvoiceFile(null);
-      setOcrTextPreview("");
-      setDetectedBarcodes([]);
-    } catch {
-      toast.error("Could not register purchase");
-    }
-  };
+      const sale = await retryBilling.mutateAsync(saleId);
 
-  const handleRunInvoiceOcr = async () => {
-    if (!invoiceFile) {
-      toast.error("Select an invoice image first");
-      return;
-    }
-
-    try {
-      const result = await extractInvoice.mutateAsync(invoiceFile);
-
-      if (result.supplier) {
-        setSupplier(result.supplier);
+      if (sale.billingStatus === "billed") {
+        toast.success("La venta se facturó correctamente.");
+        return;
       }
 
-      if (result.total && result.total > 0) {
-        setPrice(result.total);
-      }
-
-      if (result.items?.length) {
-        const combinedItems = result.items
-          .map((item) => item.description)
-          .filter(Boolean)
-          .join(", ");
-
-        if (combinedItems) {
-          setProducts(combinedItems);
-        }
-
-        const totalQty = result.items
-          .map((item) => item.quantity ?? 0)
-          .reduce((acc, value) => acc + value, 0);
-
-        if (totalQty > 0) {
-          setQuantity(totalQty);
-        }
-      }
-
-      setDetectedBarcodes(result.detectedBarcodes ?? []);
-      setOcrTextPreview(result.rawText?.slice(0, 500) ?? "");
-      toast.success("Invoice parsed with Google Vision");
-    } catch {
-      toast.error("OCR failed. Check Google Vision backend integration.");
+      toast.warning(sale.billingError ?? "La venta sigue pendiente de facturación.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo reintentar la facturación.";
+      toast.error(message);
     }
   };
 
   return (
-    <AppShell title="Purchases" subtitle="Register supplier purchases with Google Vision OCR">
-      <Card className="max-w-3xl">
-        <CardHeader>
-          <CardTitle>New supplier purchase</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form className="grid gap-4 md:grid-cols-2" onSubmit={handleSubmit}>
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="supplier">Supplier</Label>
-              <Input
-                id="supplier"
-                value={supplier}
-                onChange={(event) => setSupplier(event.target.value)}
-                required
-              />
-            </div>
+    <AppShell title="Historial de ventas" subtitle="Cada venta con tipo de comprobante, pagos y datos para impresión">
+      <div className="space-y-4">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle>Ventas</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {isLoading ? <Skeleton className="h-[420px]" /> : null}
 
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="products">Products</Label>
-              <Input
-                id="products"
-                value={products}
-                onChange={(event) => setProducts(event.target.value)}
-                placeholder="Example: Sparkling Water x20"
-                required
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="quantity">Quantity</Label>
-              <Input
-                id="quantity"
-                type="number"
-                min={1}
-                value={quantity}
-                onChange={(event) => setQuantity(Number(event.target.value))}
-                required
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="price">Price</Label>
-              <Input
-                id="price"
-                type="number"
-                min={0}
-                step="0.01"
-                value={price}
-                onChange={(event) => setPrice(Number(event.target.value))}
-                required
-              />
-            </div>
-
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="invoice">Upload invoice image</Label>
-              <div className="flex items-center gap-3">
-                <Input
-                  id="invoice"
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-
-                    if (file) {
-                      setInvoiceFile(file);
-                      setInvoiceImageUrl(file.name);
-                    }
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="shrink-0"
-                  disabled={extractInvoice.isPending}
-                  onClick={handleRunInvoiceOcr}
-                >
-                  <Upload className="mr-2 h-4 w-4" />
-                  {extractInvoice.isPending ? "Running OCR..." : "OCR + Barcode"}
-                </Button>
+            {!isLoading && sales ? (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Fecha</TableHead>
+                      <TableHead>Total</TableHead>
+                      <TableHead>Comprobante</TableHead>
+                      <TableHead>Pago</TableHead>
+                      <TableHead>Ítems</TableHead>
+                      <TableHead>Usuario</TableHead>
+                      <TableHead>Facturación</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {sales.map((sale) => (
+                      <TableRow
+                        key={sale.id}
+                        className="cursor-pointer"
+                        onClick={() => setSelectedSaleId(sale.id)}
+                      >
+                        <TableCell>{formatDateTime(sale.createdAt)}</TableCell>
+                        <TableCell>{formatCurrency(sale.total)}</TableCell>
+                        <TableCell>
+                          <Badge variant={sale.invoiceType === "fiscal_ticket" ? "warning" : "secondary"}>
+                            {sale.invoiceType === "fiscal_ticket" ? "Ticket fiscal" : "Consumidor final"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="space-y-1">
+                            <p className="text-sm font-medium text-[var(--foreground)]">
+                              {PAYMENT_LABELS[sale.paymentMethod]}
+                            </p>
+                            {sale.paymentMethod === "mixed" ? (
+                              <p className="text-xs text-[var(--muted)]">
+                                {sale.paymentBreakdown.length} asignaciones
+                              </p>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                        <TableCell>{sale.itemCount}</TableCell>
+                        <TableCell>
+                          {sale.soldBy ? (
+                            <div className="space-y-1">
+                              <p className="text-sm font-medium text-[var(--foreground)]">{sale.soldBy.name}</p>
+                              <p className="text-xs text-[var(--muted)]">{sale.soldBy.email}</p>
+                            </div>
+                          ) : (
+                            <span className="text-sm text-[var(--muted)]">Sin usuario</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="space-y-1">
+                            <Badge variant={BILLING_BADGES[sale.billingStatus].variant}>
+                              {BILLING_BADGES[sale.billingStatus].label}
+                            </Badge>
+                            <p className="text-xs text-[var(--muted)]">
+                              {sale.ticketStatus === "ready" ? "Ticket listo" : "Ticket no solicitado"}
+                            </p>
+                            {sale.billingStatus === "pending" ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={retryBilling.isPending && retryBilling.variables === sale.id}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void handleRetryBilling(sale.id);
+                                }}
+                              >
+                                {retryBilling.isPending && retryBilling.variables === sale.id
+                                  ? "Reintentando..."
+                                  : "Retry"}
+                              </Button>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
-              {invoiceImageUrl ? (
-                <p className="text-xs text-slate-500">Selected: {invoiceImageUrl}</p>
-              ) : null}
+            ) : null}
+
+            {!isLoading && sales?.length === 0 ? (
+              <div className="rounded-[24px] border border-dashed border-[var(--border)] bg-white/72 p-6 text-sm text-[var(--muted)]">
+                Todavía no hay ventas registradas.
+              </div>
+            ) : null}
+
+            {isError ? (
+              <div className="rounded-[24px] border border-[rgba(212,61,51,0.16)] bg-[rgba(212,61,51,0.08)] p-4 text-sm text-[var(--danger)]">
+                No se pudieron cargar las ventas desde la API.
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+
+      {selectedSaleId ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,39,39,0.32)] p-4 backdrop-blur-sm">
+          <div className="w-full max-w-4xl rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.96)] p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
+                  Detalle de venta
+                </p>
+                <h3 className="mt-2 text-2xl font-semibold text-[var(--foreground)]">
+                  {selectedSaleId}
+                </h3>
+              </div>
+              <Button variant="outline" onClick={() => setSelectedSaleId(null)}>
+                Cerrar
+              </Button>
             </div>
 
-            {detectedBarcodes.length > 0 ? (
-              <div className="space-y-2 md:col-span-2">
-                <p className="text-xs font-medium text-slate-600">Detected barcodes</p>
-                <div className="flex flex-wrap gap-2">
-                  {detectedBarcodes.map((value) => (
-                    <Badge key={value} variant="secondary">
-                      {value}
-                    </Badge>
-                  ))}
+            {saleDetail.isLoading ? <Skeleton className="mt-6 h-[420px]" /> : null}
+
+            {saleDetail.data ? (
+              <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle>Ítems</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Producto</TableHead>
+                            <TableHead>Cantidad</TableHead>
+                            <TableHead>Precio</TableHead>
+                            <TableHead>Total</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {saleDetail.data.items.map((item) => (
+                            <TableRow key={item.id}>
+                              <TableCell>
+                                <div>
+                                  <p className="font-medium text-[var(--foreground)]">{item.name}</p>
+                                  <p className="text-xs text-[var(--muted)]">
+                                    {item.barcode || "Ítem manual"}
+                                  </p>
+                                </div>
+                              </TableCell>
+                              <TableCell>{item.quantity}</TableCell>
+                              <TableCell>{formatCurrency(item.price)}</TableCell>
+                              <TableCell>{formatCurrency(item.total)}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <div className="space-y-4">
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle>Resumen</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--muted)]">Fecha</span>
+                        <span>{formatDateTime(saleDetail.data.createdAt)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--muted)]">Nro. ticket</span>
+                        <span>{saleDetail.data.ticketNumber ?? "Sin asignar"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--muted)]">Comprobante</span>
+                        <span>
+                          {saleDetail.data.invoiceType === "fiscal_ticket"
+                            ? "Ticket fiscal"
+                            : "Consumidor final"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--muted)]">Pago</span>
+                        <span>{PAYMENT_LABELS[saleDetail.data.paymentMethod]}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--muted)]">Usuario</span>
+                        <span>{saleDetail.data.soldBy?.name || "Sin usuario"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--muted)]">Estado fiscal</span>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={BILLING_BADGES[saleDetail.data.billingStatus].variant}>
+                            {BILLING_BADGES[saleDetail.data.billingStatus].label}
+                          </Badge>
+                          {saleDetail.data.billingStatus === "pending" ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={
+                                retryBilling.isPending && retryBilling.variables === saleDetail.data.id
+                              }
+                              onClick={() => {
+                                void handleRetryBilling(saleDetail.data.id);
+                              }}
+                            >
+                              {retryBilling.isPending && retryBilling.variables === saleDetail.data.id
+                                ? "Reintentando..."
+                                : "Retry"}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                      {saleDetail.data.fiscalInvoice ? (
+                        <>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[var(--muted)]">Comprobante</span>
+                            <span>{saleDetail.data.fiscalInvoice.voucherNumber}</span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[var(--muted)]">CAE</span>
+                            <span>{saleDetail.data.fiscalInvoice.cae}</span>
+                          </div>
+                        </>
+                      ) : null}
+                      {saleDetail.data.billingError ? (
+                        <div className="rounded-[18px] border border-[rgba(255,179,0,0.28)] bg-[rgba(255,179,0,0.12)] p-3 text-xs text-[var(--secondary-strong)]">
+                          {saleDetail.data.billingError}
+                        </div>
+                      ) : null}
+                      <div className="flex items-center justify-between font-semibold text-[var(--foreground)]">
+                        <span>Total</span>
+                        <span>{formatCurrency(saleDetail.data.total)}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle>Desglose de pago</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                      {saleDetail.data.paymentBreakdown.map((entry) => (
+                        <div key={`${entry.method}-${entry.amount}`} className="flex items-center justify-between text-sm">
+                          <span className="text-[var(--muted)]">{PAYMENT_LABELS[entry.method]}</span>
+                          <span>{formatCurrency(entry.amount)}</span>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle>Payload imprimible</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <pre className="max-h-64 overflow-auto rounded-[20px] border border-[var(--border)] bg-[var(--background)] p-3 text-xs text-[var(--secondary)]">
+                        {JSON.stringify(saleDetail.data.ticketPayload, null, 2)}
+                      </pre>
+                      <div className="grid gap-2">
+                        <Button
+                          className="w-full"
+                          onClick={async () => {
+                            const printed = await tryPrintSaleReceipt(saleDetail.data);
+                            if (!printed) {
+                              await downloadSaleReceiptPdf(saleDetail.data);
+                            }
+                          }}
+                        >
+                          Imprimir ticket
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="w-full"
+                          onClick={() => {
+                            void downloadSaleReceiptPdf(saleDetail.data);
+                          }}
+                        >
+                          Descargar PDF
+                        </Button>
+                        {saleDetail.data.fiscalInvoice?.pdfUrl ? (
+                          <Button
+                            variant="ghost"
+                            className="w-full"
+                            onClick={() => window.open(saleDetail.data.fiscalInvoice?.pdfUrl ?? "", "_blank")}
+                          >
+                            Abrir PDF ARCA
+                          </Button>
+                        ) : null}
+                      </div>
+                    </CardContent>
+                  </Card>
                 </div>
               </div>
             ) : null}
-
-            {ocrTextPreview ? (
-              <div className="space-y-2 md:col-span-2">
-                <p className="text-xs font-medium text-slate-600">OCR text preview</p>
-                <p className="max-h-32 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-                  {ocrTextPreview}
-                </p>
-              </div>
-            ) : null}
-
-            <div className="md:col-span-2 flex justify-end">
-              <Button type="submit" disabled={createPurchase.isPending}>
-                {createPurchase.isPending ? "Saving..." : "Save purchase"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+          </div>
+        </div>
+      ) : null}
     </AppShell>
   );
 }

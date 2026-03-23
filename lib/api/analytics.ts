@@ -1,22 +1,71 @@
 import { apiRequest } from "@/lib/api/client";
+import { getCashRegisterOverview } from "@/lib/api/cash-register";
 import { type AnalyticsResponse } from "@/lib/api/types";
+import { getProducts } from "@/lib/api/products";
 
-export function getAnalytics() {
-  return apiRequest<AnalyticsResponse>("/analytics");
-}
+type BackendTopProduct = {
+  name?: string;
+  quantitySold?: number;
+  totalRevenue?: number;
+};
 
-export function getSalesByProduct() {
-  return apiRequest<Array<{ product: string; amount: number }>>(
-    "/analytics/sales-by-product",
-  );
-}
+type BackendProfitProduct = {
+  name?: string;
+  marginPercentage?: number;
+  estimatedProfit?: number;
+};
 
-export function getSalesByDay() {
-  return apiRequest<Array<{ day: string; amount: number }>>("/analytics/sales-by-day");
-}
+type BackendSalesSummary = {
+  total?: number;
+  count?: number;
+  itemsSold?: number;
+  averageTicket?: number;
+};
 
-export function getProfitMargins() {
-  return apiRequest<Array<{ product: string; amount: number }>>(
-    "/analytics/profit-margins",
-  );
+type BackendSalesByDay = Array<{
+  day?: string;
+  amount?: number;
+}>;
+
+export async function getAnalytics() {
+  const [today, month, products, salesByDay, topProducts, profitMargins, cashRegister] =
+    await Promise.all([
+      apiRequest<BackendSalesSummary>("/analytics/sales-today"),
+      apiRequest<BackendSalesSummary>("/analytics/sales-month"),
+      getProducts(),
+      apiRequest<BackendSalesByDay>("/analytics/sales-by-day?days=7"),
+      apiRequest<BackendTopProduct[]>("/analytics/top-products?limit=5"),
+      apiRequest<BackendProfitProduct[]>("/analytics/profit-products?limit=5"),
+      getCashRegisterOverview(),
+    ]);
+
+  const lowStockProducts = products.filter(
+    (product) => product.stock <= (product.minimumStock ?? 0),
+  ).length;
+
+  return {
+    metrics: {
+      todaySales: today.total ?? 0,
+      monthSales: month.total ?? 0,
+      lowStockProducts,
+      topSellingProduct: topProducts[0]?.name ?? "Todavía no hay ventas",
+      cashPeriodSales: cashRegister.currentSession?.salesTotal ?? 0,
+      salesCountToday: today.count ?? 0,
+      productsSoldToday: today.itemsSold ?? 0,
+      averageTicket: today.averageTicket ?? 0,
+      hasOpenCashRegister: Boolean(cashRegister.currentSession),
+    },
+    salesByDay: salesByDay.map((entry) => ({
+      day: entry.day ?? "",
+      amount: entry.amount ?? 0,
+    })),
+    topProducts: topProducts.map((entry) => ({
+      product: entry.name ?? "Producto sin nombre",
+      amount: entry.totalRevenue ?? 0,
+    })),
+    profitMargins: profitMargins.map((entry) => ({
+      product: entry.name ?? "Producto sin nombre",
+      amount: entry.marginPercentage ?? 0,
+    })),
+  } satisfies AnalyticsResponse;
 }
