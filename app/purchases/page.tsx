@@ -46,6 +46,7 @@ export default function PurchasesPage() {
   const retryBilling = useRetrySaleBilling();
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const saleDetail = useSaleDetail(selectedSaleId);
+  const isSaleDetailLoading = saleDetail.isLoading || (saleDetail.isFetching && !saleDetail.data);
 
   const handleRetryBilling = async (saleId: string) => {
     try {
@@ -172,8 +173,8 @@ export default function PurchasesPage() {
       </div>
 
       {selectedSaleId ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,39,39,0.32)] p-4 backdrop-blur-sm">
-          <div className="w-full max-w-4xl rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.96)] p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(28,39,39,0.32)] p-4 backdrop-blur-sm sm:items-center">
+          <div className="max-h-[calc(100vh-2rem)] w-full max-w-4xl overflow-y-auto rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.96)] p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
@@ -188,9 +189,61 @@ export default function PurchasesPage() {
               </Button>
             </div>
 
-            {saleDetail.isLoading ? <Skeleton className="mt-6 h-[420px]" /> : null}
+            {isSaleDetailLoading ? (
+              <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle>Cargando detalle...</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <p className="text-sm text-[var(--muted)]">
+                      Estamos trayendo los ítems, pagos y datos fiscales de la venta.
+                    </p>
+                    <div className="space-y-3">
+                      <Skeleton className="h-12" />
+                      <Skeleton className="h-12" />
+                      <Skeleton className="h-12" />
+                      <Skeleton className="h-12" />
+                    </div>
+                  </CardContent>
+                </Card>
 
-            {saleDetail.data ? (
+                <div className="space-y-4">
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle>Resumen</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <Skeleton className="h-5" />
+                      <Skeleton className="h-5" />
+                      <Skeleton className="h-5" />
+                      <Skeleton className="h-5" />
+                      <Skeleton className="h-10" />
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle>Acciones</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <Skeleton className="h-11" />
+                      <Skeleton className="h-11" />
+                    </CardContent>
+                  </Card>
+                </div>
+              </div>
+            ) : null}
+
+            {saleDetail.isError ? (
+              <Card className="mt-6">
+                <CardContent className="p-6 text-sm text-[var(--danger)]">
+                  No se pudo cargar el detalle de la venta. Cerrá el modal e intentá abrirlo nuevamente.
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {!isSaleDetailLoading && saleDetail.data ? (
               <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
                 <Card>
                   <CardHeader className="pb-3">

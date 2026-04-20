@@ -30,6 +30,16 @@ export type LoginInput = {
   password: string;
 };
 
+export type RegisterInput = {
+  name: string;
+  email: string;
+  password: string;
+};
+
+export type AuthBootstrapStatus = {
+  requiresSetup: boolean;
+};
+
 export type DashboardMetrics = {
   todaySales: number;
   monthSales: number;

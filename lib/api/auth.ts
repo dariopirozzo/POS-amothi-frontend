@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
-import type { LoginInput } from "@/lib/api/types";
+import type { AuthBootstrapStatus, LoginInput, RegisterInput } from "@/lib/api/types";
 import { normalizeAuthSession } from "@/lib/auth/session";
 
 type BackendAuthResponse = {
@@ -17,6 +17,22 @@ type BackendAuthResponse = {
 
 export async function login(payload: LoginInput) {
   const response = await apiRequest<BackendAuthResponse>("/auth/login", {
+    method: "POST",
+    body: payload,
+    auth: false,
+  });
+
+  return normalizeAuthSession(response);
+}
+
+export async function getBootstrapStatus() {
+  return apiRequest<AuthBootstrapStatus>("/auth/bootstrap-status", {
+    auth: false,
+  });
+}
+
+export async function registerInitialUser(payload: RegisterInput) {
+  const response = await apiRequest<BackendAuthResponse>("/auth/register", {
     method: "POST",
     body: payload,
     auth: false,

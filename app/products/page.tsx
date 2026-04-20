@@ -242,8 +242,8 @@ export default function ProductsPage() {
       </div>
 
       {scannerModal ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,39,39,0.34)] p-4 backdrop-blur-sm">
-          <div className="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-[34px] border border-[var(--border)] bg-[rgba(248,251,248,0.98)] p-4 shadow-2xl sm:p-6">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(28,39,39,0.34)] p-4 backdrop-blur-sm sm:items-center">
+          <div className="max-h-[calc(100vh-2rem)] w-full max-w-6xl overflow-y-auto rounded-[34px] border border-[var(--border)] bg-[rgba(248,251,248,0.98)] p-4 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-start justify-between gap-4">
               <div className="flex min-w-0 items-start gap-3">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[rgba(0,191,165,0.12)] text-[var(--primary-strong)]">

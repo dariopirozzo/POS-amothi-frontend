@@ -1,4 +1,4 @@
-# jodAI Frontend
+# Amothi Frontend
 
 Modern SaaS frontend for a cloud POS and business management platform for small stores.
 
@@ -53,7 +53,7 @@ npm run dev:stack
 
 ## Local Full Stack
 
-This frontend now supports the real Express backend in `../jodai-backend`.
+This frontend now supports the real Express backend in `../amothi-backend`.
 
 Recommended local setup:
 
@@ -95,12 +95,24 @@ All API calls live in [`/lib/api`](./lib/api):
 - La configuracion fiscal se administra desde `/settings`.
 - Desde esa pantalla se puede guardar el token de Afip SDK y emitir un ticket de prueba real de homologacion para validar CAE y PDF antes de vender.
 
+## Impresion kiosk
+
+- El POS intenta imprimir el ticket automaticamente al cerrar una venta.
+- Si la venta es `consumer_final`, imprime ese ticket.
+- Si la venta es `fiscal_ticket` y ARCA responde bien, imprime el ticket fiscal.
+- Si la venta es `fiscal_ticket` y ARCA queda pendiente o falla, imprime un ticket de consumidor final con advertencia de facturacion pendiente.
+- Si el frontend no logra abrir la impresion, cae a descarga de PDF.
+- Para Chromium kiosk, iniciar el navegador con `--kiosk --kiosk-printing` y dejar configurada una impresora por defecto que no sea `Save as PDF`.
+- La plantilla de venta esta calibrada para papel termico de `76mm`, sin corte automatico, con margen cero en el driver y escala `100%`.
+
 ## Deploy
 
 Use these environment variables in your frontend deployment:
 
-- `NEXT_PUBLIC_API_URL=https://<your-backend-domain>`
+- `NEXT_PUBLIC_API_URL=https://backend-production-c7900.up.railway.app/`
 - `NEXT_PUBLIC_WS_URL` only if you expose a websocket endpoint separately
+
+For local production builds, this repo now includes `.env.production` pointing to the Railway backend.
 
 ## Main routes
 

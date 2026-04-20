@@ -40,8 +40,10 @@ export function ProductForm({
   mode = "create",
 }: ProductFormProps) {
   const [values, setValues] = useState<CreateProductInput>(initialValues ?? INITIAL_VALUES);
-  const [stockToAdd, setStockToAdd] = useState(0);
+  const [stockAdjustment, setStockAdjustment] = useState(0);
+  const [stockError, setStockError] = useState("");
   const isEditMode = mode === "edit";
+  const finalStock = isEditMode ? values.stock + stockAdjustment : values.stock;
 
   const handleChange = <K extends keyof CreateProductInput>(
     key: K,
@@ -53,9 +55,16 @@ export function ProductForm({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
+    if (isEditMode && finalStock < 0) {
+      setStockError("El ajuste no puede dejar el stock final por debajo de 0.");
+      return;
+    }
+
+    setStockError("");
+
     await onSubmit({
       ...values,
-      stock: isEditMode ? values.stock + stockToAdd : values.stock,
+      stock: finalStock,
     });
   };
 
@@ -68,7 +77,7 @@ export function ProductForm({
           <CardTitle className="text-3xl">{isEditMode ? "Editar producto" : "Crear producto"}</CardTitle>
           <p className="text-sm text-[var(--muted)]">
             {isEditMode
-              ? "Actualizá precio, proveedor y sumá unidades al stock actual sin perder el control del catálogo."
+              ? "Actualizá datos y ajustá el stock hacia arriba o hacia abajo sin perder el control del catálogo."
               : "Cargá precio, proveedor y stock. El código de barras es opcional para que también existan ítems manuales en el catálogo."}
           </p>
         </CardHeader>
@@ -144,15 +153,22 @@ export function ProductForm({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="stock-to-add">Agregar stock</Label>
+                  <Label htmlFor="stock-adjustment">Ajuste de stock</Label>
                   <Input
-                    id="stock-to-add"
+                    id="stock-adjustment"
                     type="number"
-                    min="0"
                     step="1"
-                    value={stockToAdd}
-                    onChange={(event) => setStockToAdd(Number(event.target.value))}
+                    value={stockAdjustment}
+                    onChange={(event) => {
+                      setStockAdjustment(Number(event.target.value));
+                      setStockError("");
+                    }}
                   />
+                  <p className="text-xs text-[var(--muted)]">
+                    Usá valores positivos para sumar y negativos para retirar. Stock final:{" "}
+                    <span className="font-semibold text-[var(--foreground)]">{finalStock}</span>
+                  </p>
+                  {stockError ? <p className="text-xs text-[var(--danger)]">{stockError}</p> : null}
                 </div>
               </>
             ) : (
@@ -213,11 +229,11 @@ export function ProductForm({
           </div>
           <div className="rounded-[24px] border border-[var(--border)] bg-white/78 p-4">
             <p className="text-sm font-semibold text-[var(--foreground)]">
-              {isEditMode ? "Suma controlada de stock" : "Umbral de stock"}
+              {isEditMode ? "Ajuste controlado de stock" : "Umbral de stock"}
             </p>
             <p className="mt-2 text-sm text-[var(--muted)]">
               {isEditMode
-                ? "El stock actual se conserva y el campo Agregar stock suma unidades nuevas al inventario."
+                ? "El stock actual se conserva como referencia. El ajuste permite sumar unidades o retirar mercadería con valores negativos."
                 : "El stock mínimo te ayuda a detectar qué productos necesitan reposición."}
             </p>
           </div>

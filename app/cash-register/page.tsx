@@ -354,8 +354,8 @@ export default function CashRegisterPage() {
       </div>
 
       {selectedClosureId ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,39,39,0.32)] p-4 backdrop-blur-sm">
-          <div className="w-full max-w-3xl rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.96)] p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(28,39,39,0.32)] p-4 backdrop-blur-sm sm:items-center">
+          <div className="max-h-[calc(100vh-2rem)] w-full max-w-3xl overflow-y-auto rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.96)] p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">

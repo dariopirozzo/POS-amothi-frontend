@@ -1,6 +1,7 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
+import { useMemo } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
@@ -17,15 +18,10 @@ export default function EditProductPage() {
   const updateProduct = useUpdateProduct();
 
   const product = products?.find((entry) => entry.id === productId);
-
-  return (
-    <AppShell title="Editar producto" subtitle="Actualizá datos del catálogo y sumá stock al inventario">
-      {isLoading ? <Skeleton className="h-[640px]" /> : null}
-
-      {!isLoading && product ? (
-        <ProductForm
-          mode="edit"
-          initialValues={{
+  const productFormValues = useMemo(
+    () =>
+      product
+        ? {
             name: product.name,
             barcode: product.barcode ?? "",
             price: product.price,
@@ -34,7 +30,33 @@ export default function EditProductPage() {
             category: product.category ?? "general",
             supplier: product.supplier ?? "",
             minimumStock: product.minimumStock,
-          }}
+          }
+        : null,
+    [product],
+  );
+  const isLoadingProduct = isLoading || (!products && !isError);
+
+  return (
+    <AppShell title="Editar producto" subtitle="Actualizá datos del catálogo y ajustá stock al inventario">
+      {isLoadingProduct ? (
+        <Card>
+          <CardContent className="space-y-4 p-6">
+            <div>
+              <p className="text-sm font-semibold text-[var(--foreground)]">Cargando producto...</p>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                Estamos trayendo la información actual del catálogo.
+              </p>
+            </div>
+            <Skeleton className="h-[520px]" />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {!isLoadingProduct && product && productFormValues ? (
+        <ProductForm
+          key={product.id}
+          mode="edit"
+          initialValues={productFormValues}
           isLoading={updateProduct.isPending}
           onSubmit={async (values) => {
             try {
@@ -51,7 +73,7 @@ export default function EditProductPage() {
         />
       ) : null}
 
-      {!isLoading && !product ? (
+      {!isLoadingProduct && !isError && !product ? (
         <Card>
           <CardContent className="p-6 text-sm text-[var(--danger)]">
             No se encontró el producto que querés editar.

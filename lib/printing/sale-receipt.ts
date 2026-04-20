@@ -13,6 +13,14 @@ const PAYMENT_LABELS = {
   mixed: "PAGO MIXTO",
 } as const;
 
+const RECEIPT_PAPER_WIDTH_MM = 76;
+const RECEIPT_MARGIN_MM = 4;
+const RECEIPT_CONTENT_WIDTH_MM = RECEIPT_PAPER_WIDTH_MM - RECEIPT_MARGIN_MM * 2;
+const RECEIPT_RIGHT_EDGE_MM = RECEIPT_PAPER_WIDTH_MM - RECEIPT_MARGIN_MM;
+const RECEIPT_CENTER_X_MM = RECEIPT_PAPER_WIDTH_MM / 2;
+const RECEIPT_QR_SIZE_MM = 28;
+const RECEIPT_MANUAL_TEAR_FEED_MM = 28;
+
 type AnySale = SaleSummary | SaleDetail;
 
 type TicketItem = {
@@ -39,6 +47,12 @@ type TicketPayload = {
   billingError: string | null;
   fiscalInvoice: AnySale["fiscalInvoice"];
   items: TicketItem[];
+};
+
+type ReceiptVariant = TicketPayload["invoiceType"];
+
+type PrintSaleReceiptOptions = {
+  printWindow?: Window | null;
 };
 
 function escapeHtml(value: string) {
@@ -86,13 +100,13 @@ function formatTicketNumber(value: number | null) {
   return String(Math.trunc(value)).padStart(8, "0");
 }
 
-function formatPointOfSale(payload: TicketPayload) {
-  const pointOfSale = payload.fiscalInvoice?.pointOfSale ?? 1;
+function formatPointOfSale(fiscalInvoice: TicketPayload["fiscalInvoice"]) {
+  const pointOfSale = fiscalInvoice?.pointOfSale ?? 1;
   return String(pointOfSale).padStart(5, "0");
 }
 
-function formatTicketCode(payload: TicketPayload) {
-  const code = payload.fiscalInvoice?.voucherType ?? (payload.invoiceType === "fiscal_ticket" ? 11 : 0);
+function formatTicketCode(invoiceType: ReceiptVariant, fiscalInvoice: TicketPayload["fiscalInvoice"]) {
+  const code = fiscalInvoice?.voucherType ?? (invoiceType === "fiscal_ticket" ? 11 : 0);
   return String(code).padStart(3, "0");
 }
 
@@ -112,6 +126,20 @@ function calculateVatAmount(total: number, taxRate: number) {
 
 function invoiceLabel(invoiceType: TicketPayload["invoiceType"]) {
   return invoiceType === "fiscal_ticket" ? "TICKET FISCAL" : "CONSUMIDOR FINAL";
+}
+
+function resolveReceiptVariant(payload: TicketPayload): ReceiptVariant {
+  return payload.invoiceType === "fiscal_ticket" && payload.billingStatus === "billed" && payload.fiscalInvoice
+    ? "fiscal_ticket"
+    : "consumer_final";
+}
+
+function resolvePrintableFiscalInvoice(payload: TicketPayload) {
+  return resolveReceiptVariant(payload) === "fiscal_ticket" ? payload.fiscalInvoice : null;
+}
+
+function shouldShowPendingBillingWarning(payload: TicketPayload) {
+  return payload.invoiceType === "fiscal_ticket" && payload.billingStatus !== "billed";
 }
 
 function extractTicketPayload(sale: AnySale): TicketPayload {
@@ -153,16 +181,18 @@ function extractTicketPayload(sale: AnySale): TicketPayload {
 
 export async function buildSaleReceiptHtml(sale: AnySale) {
   const payload = extractTicketPayload(sale);
+  const printableInvoiceType = resolveReceiptVariant(payload);
+  const printableFiscalInvoice = resolvePrintableFiscalInvoice(payload);
   const qrDataUrl = await buildArcaQrDataUrl({
     businessCuil: payload.businessCuil,
     createdAt: payload.createdAt,
-    fiscalInvoice: payload.fiscalInvoice,
+    fiscalInvoice: printableFiscalInvoice,
   });
   const vatAmount = calculateVatAmount(payload.total, payload.taxRate);
   const showConsumerLabel =
-    payload.invoiceType === "consumer_final" ||
-    payload.fiscalInvoice?.documentType === 99 ||
-    payload.fiscalInvoice?.documentNumber === 0;
+    printableInvoiceType === "consumer_final" ||
+    printableFiscalInvoice?.documentType === 99 ||
+    printableFiscalInvoice?.documentNumber === 0;
 
   const paymentRows = payload.paymentBreakdown
     .map(
@@ -206,14 +236,14 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
       }
       body { text-transform: uppercase; }
       .ticket {
-        width: 80mm;
+        width: ${RECEIPT_PAPER_WIDTH_MM}mm;
         margin: 0 auto;
-        padding: 5mm 4mm 6mm;
-        font-size: 11px;
-        line-height: 1.2;
+        padding: 4mm ${RECEIPT_MARGIN_MM}mm 0;
+        font-size: 10.5px;
+        line-height: 1.24;
       }
       .store-name {
-        font-size: 20px;
+        font-size: 18px;
         font-weight: 700;
         letter-spacing: 0.04em;
       }
@@ -221,7 +251,7 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
         margin: 1px 0;
       }
       .separator {
-        border-top: 1px dashed #111;
+        border-top: 1px solid #111;
         margin: 6px 0;
       }
       .row {
@@ -252,7 +282,7 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
         font-weight: 700;
       }
       .total-row {
-        font-size: 18px;
+        font-size: 17px;
         font-weight: 700;
         margin-top: 3px;
       }
@@ -268,24 +298,27 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
         text-align: center;
       }
       .qr-block img {
-        width: 126px;
-        height: 126px;
+        width: 106px;
+        height: 106px;
         display: block;
         margin: 0 auto 6px;
       }
       .warning {
         font-weight: 700;
       }
+      .manual-tear-feed {
+        height: ${RECEIPT_MANUAL_TEAR_FEED_MM}mm;
+      }
       @page {
-        size: 80mm auto;
+        size: ${RECEIPT_PAPER_WIDTH_MM}mm auto;
         margin: 0;
       }
       @media print {
         html, body {
-          width: 80mm;
+          width: ${RECEIPT_PAPER_WIDTH_MM}mm;
         }
         .ticket {
-          width: 80mm;
+          width: ${RECEIPT_PAPER_WIDTH_MM}mm;
         }
       }
     </style>
@@ -299,8 +332,8 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
 
       <div class="separator"></div>
 
-      <div class="line">COD. ${escapeHtml(formatTicketCode(payload))} - ${escapeHtml(invoiceLabel(payload.invoiceType))}</div>
-      <div class="line">P.V. NRO. ${escapeHtml(formatPointOfSale(payload))} - NRO. T. ${escapeHtml(formatTicketNumber(payload.ticketNumber))}</div>
+      <div class="line">COD. ${escapeHtml(formatTicketCode(printableInvoiceType, printableFiscalInvoice))} - ${escapeHtml(invoiceLabel(printableInvoiceType))}</div>
+      <div class="line">P.V. NRO. ${escapeHtml(formatPointOfSale(printableFiscalInvoice))} - NRO. T. ${escapeHtml(formatTicketNumber(payload.ticketNumber))}</div>
       <div class="line">FECHA ${escapeHtml(formatTicketDate(payload.createdAt))}    HORA ${escapeHtml(formatTicketTime(payload.createdAt))}</div>
 
       <div class="separator"></div>
@@ -329,7 +362,7 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
       <div class="separator"></div>
 
       ${
-        payload.billingStatus === "pending"
+        shouldShowPendingBillingWarning(payload)
           ? `
             <div class="warning">PENDIENTE DE FACTURACION</div>
             <div class="subline">${escapeHtml((payload.billingError ?? "FALLO LA CONEXION CON ARCA").toUpperCase())}</div>
@@ -353,20 +386,21 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
       }
 
       ${
-        payload.fiscalInvoice
+        printableFiscalInvoice
           ? `
-            <div class="center strong">CAE ${escapeHtml(payload.fiscalInvoice.cae)}</div>
-            <div class="center">VTO. CAE ${escapeHtml(payload.fiscalInvoice.caeDueDate)}</div>
+            <div class="center strong">CAE ${escapeHtml(printableFiscalInvoice.cae)}</div>
+            <div class="center">VTO. CAE ${escapeHtml(printableFiscalInvoice.caeDueDate)}</div>
           `
           : ""
       }
+      <div class="manual-tear-feed" aria-hidden="true"></div>
     </main>
   </body>
 </html>`;
 }
 
 async function downloadExistingFiscalPdf(payload: TicketPayload) {
-  const pdfUrl = payload.fiscalInvoice?.pdfUrl;
+  const pdfUrl = resolvePrintableFiscalInvoice(payload)?.pdfUrl;
 
   if (!pdfUrl) {
     return false;
@@ -401,6 +435,8 @@ async function downloadExistingFiscalPdf(payload: TicketPayload) {
 
 export async function downloadSaleReceiptPdf(sale: AnySale) {
   const payload = extractTicketPayload(sale);
+  const printableInvoiceType = resolveReceiptVariant(payload);
+  const printableFiscalInvoice = resolvePrintableFiscalInvoice(payload);
 
   if (await downloadExistingFiscalPdf(payload)) {
     return;
@@ -409,7 +445,7 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
   const qrDataUrl = await buildArcaQrDataUrl({
     businessCuil: payload.businessCuil,
     createdAt: payload.createdAt,
-    fiscalInvoice: payload.fiscalInvoice,
+    fiscalInvoice: printableFiscalInvoice,
   });
 
   const estimatedHeight = Math.max(
@@ -417,28 +453,29 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
     110 +
       payload.items.length * 11 +
       payload.paymentBreakdown.length * 7 +
-      (payload.billingStatus === "pending" ? 18 : 0) +
+      (shouldShowPendingBillingWarning(payload) ? 18 : 0) +
       (qrDataUrl ? 45 : 0) +
-      (payload.fiscalInvoice ? 16 : 0),
+      (printableFiscalInvoice ? 16 : 0) +
+      RECEIPT_MANUAL_TEAR_FEED_MM,
   );
 
-  const doc = new jsPDF({ unit: "mm", format: [80, estimatedHeight] });
-  let y = 7;
+  const doc = new jsPDF({ unit: "mm", format: [RECEIPT_PAPER_WIDTH_MM, estimatedHeight] });
+  let y = 6;
 
   const leftLine = (text: string, size = 9, bold = false) => {
     doc.setFont("courier", bold ? "bold" : "normal");
     doc.setFontSize(size);
-    const lines = doc.splitTextToSize(text, 70);
-    doc.text(lines, 5, y);
+    const lines = doc.splitTextToSize(text, RECEIPT_CONTENT_WIDTH_MM);
+    doc.text(lines, RECEIPT_MARGIN_MM, y);
     y += lines.length * (size >= 11 ? 5 : 4.2);
   };
 
   const centerLine = (text: string, size = 9, bold = false) => {
     doc.setFont("courier", bold ? "bold" : "normal");
     doc.setFontSize(size);
-    const lines = doc.splitTextToSize(text, 66);
+    const lines = doc.splitTextToSize(text, RECEIPT_CONTENT_WIDTH_MM - 2);
     lines.forEach((line: string) => {
-      doc.text(line, 40, y, { align: "center" });
+      doc.text(line, RECEIPT_CENTER_X_MM, y, { align: "center" });
       y += size >= 11 ? 5 : 4.2;
     });
   };
@@ -446,28 +483,28 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
   const twoCol = (left: string, right: string, size = 9, bold = false) => {
     doc.setFont("courier", bold ? "bold" : "normal");
     doc.setFontSize(size);
-    const leftLines = doc.splitTextToSize(left, 50);
+    const leftLines = doc.splitTextToSize(left, 47);
     leftLines.forEach((line: string, index: number) => {
-      doc.text(line, 5, y);
+      doc.text(line, RECEIPT_MARGIN_MM, y);
       if (index === 0) {
-        doc.text(right, 75, y, { align: "right" });
+        doc.text(right, RECEIPT_RIGHT_EDGE_MM, y, { align: "right" });
       }
       y += size >= 11 ? 5 : 4.2;
     });
   };
 
   const separator = () => {
-    doc.line(5, y, 75, y);
+    doc.line(RECEIPT_MARGIN_MM, y, RECEIPT_RIGHT_EDGE_MM, y);
     y += 4;
   };
 
   const vatAmount = calculateVatAmount(payload.total, payload.taxRate);
   const showConsumerLabel =
-    payload.invoiceType === "consumer_final" ||
-    payload.fiscalInvoice?.documentType === 99 ||
-    payload.fiscalInvoice?.documentNumber === 0;
+    printableInvoiceType === "consumer_final" ||
+    printableFiscalInvoice?.documentType === 99 ||
+    printableFiscalInvoice?.documentNumber === 0;
 
-  leftLine(payload.businessName.toUpperCase(), 14, true);
+  leftLine(payload.businessName.toUpperCase(), 13, true);
   if (payload.businessAddress) {
     leftLine(payload.businessAddress.toUpperCase(), 9);
   }
@@ -480,8 +517,8 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
 
   separator();
 
-  leftLine(`COD. ${formatTicketCode(payload)} - ${invoiceLabel(payload.invoiceType)}`, 9);
-  leftLine(`P.V. NRO. ${formatPointOfSale(payload)} - NRO. T. ${formatTicketNumber(payload.ticketNumber)}`, 9);
+  leftLine(`COD. ${formatTicketCode(printableInvoiceType, printableFiscalInvoice)} - ${invoiceLabel(printableInvoiceType)}`, 9);
+  leftLine(`P.V. NRO. ${formatPointOfSale(printableFiscalInvoice)} - NRO. T. ${formatTicketNumber(payload.ticketNumber)}`, 9);
   leftLine(`FECHA ${formatTicketDate(payload.createdAt)}    HORA ${formatTicketTime(payload.createdAt)}`, 9);
 
   separator();
@@ -505,11 +542,11 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
   });
 
   separator();
-  twoCol("TOTAL", formatTicketAmount(payload.total), 14, true);
+  twoCol("TOTAL", formatTicketAmount(payload.total), 13, true);
 
   separator();
 
-  if (payload.billingStatus === "pending") {
+  if (shouldShowPendingBillingWarning(payload)) {
     leftLine("PENDIENTE DE FACTURACION", 9, true);
     leftLine((payload.billingError ?? "FALLO LA CONEXION CON ARCA").toUpperCase(), 8);
     separator();
@@ -521,43 +558,69 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
 
   if (qrDataUrl) {
     y += 2;
-    doc.addImage(qrDataUrl, "PNG", 25, y, 30, 30);
-    y += 34;
+    doc.addImage(qrDataUrl, "PNG", RECEIPT_CENTER_X_MM - RECEIPT_QR_SIZE_MM / 2, y, RECEIPT_QR_SIZE_MM, RECEIPT_QR_SIZE_MM);
+    y += RECEIPT_QR_SIZE_MM + 4;
   }
 
-  if (payload.fiscalInvoice) {
-    centerLine(`CAE ${payload.fiscalInvoice.cae}`, 8, true);
-    centerLine(`VTO. CAE ${payload.fiscalInvoice.caeDueDate}`, 8);
+  if (printableFiscalInvoice) {
+    centerLine(`CAE ${printableFiscalInvoice.cae}`, 8, true);
+    centerLine(`VTO. CAE ${printableFiscalInvoice.caeDueDate}`, 8);
   }
 
   doc.save(`ticket-${formatTicketNumber(payload.ticketNumber)}.pdf`);
 }
 
-export async function tryPrintSaleReceipt(sale: AnySale) {
-  const popup = window.open("", "_blank", "noopener,noreferrer,width=420,height=720");
+function closePrintWindow(popup?: Window | null) {
+  if (!popup || popup.closed) {
+    return;
+  }
+
+  popup.close();
+}
+
+export function prepareSaleReceiptPrintWindow() {
+  return window.open("", "_blank", "noopener,noreferrer,width=420,height=720");
+}
+
+export async function tryPrintSaleReceipt(sale: AnySale, options?: PrintSaleReceiptOptions) {
+  const popup = options?.printWindow && !options.printWindow.closed ? options.printWindow : prepareSaleReceiptPrintWindow();
 
   if (!popup) {
     return false;
   }
 
   const html = await buildSaleReceiptHtml(sale);
+  try {
+    popup.document.open();
+    popup.document.write(html);
+    popup.document.close();
+    popup.onafterprint = () => {
+      window.setTimeout(() => {
+        closePrintWindow(popup);
+      }, 100);
+    };
 
-  popup.document.open();
-  popup.document.write(html);
-  popup.document.close();
+    window.setTimeout(() => {
+      if (popup.closed) {
+        return;
+      }
 
-  window.setTimeout(() => {
-    popup.focus();
-    popup.print();
-  }, 250);
+      popup.focus();
+      popup.print();
+    }, 250);
+  } catch {
+    closePrintWindow(popup);
+    return false;
+  }
 
   return true;
 }
 
-export async function deliverSaleReceipt(sale: AnySale) {
-  const printed = await tryPrintSaleReceipt(sale);
+export async function deliverSaleReceipt(sale: AnySale, options?: PrintSaleReceiptOptions) {
+  const printed = await tryPrintSaleReceipt(sale, options);
 
   if (!printed) {
+    closePrintWindow(options?.printWindow);
     await downloadSaleReceiptPdf(sale);
     return { mode: "pdf" as const };
   }
