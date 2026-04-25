@@ -2,6 +2,7 @@ export * from "@/lib/api/analytics";
 export * from "@/lib/api/auth";
 export * from "@/lib/api/cash-register";
 export * from "@/lib/api/client";
+export * from "@/lib/api/customers";
 export * from "@/lib/api/notifications";
 export * from "@/lib/api/products";
 export * from "@/lib/api/purchases";

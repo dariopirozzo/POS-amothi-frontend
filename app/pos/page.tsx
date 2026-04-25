@@ -134,6 +134,7 @@ export default function PosPage() {
     invoiceType: InvoiceType;
     paymentMethod: PaymentMethod;
     paymentBreakdown?: PaymentAllocation[];
+    discountPercentage?: number;
     printRequested?: boolean;
   }) => {
     if (!cart.length) {
@@ -154,6 +155,7 @@ export default function PosPage() {
         invoiceType: payload.invoiceType,
         paymentMethod: payload.paymentMethod,
         paymentBreakdown: payload.paymentBreakdown,
+        discountPercentage: payload.discountPercentage,
         printRequested: payload.printRequested,
         items: cart.map((item) => ({
           productId: item.product.id,

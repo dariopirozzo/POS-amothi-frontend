@@ -58,7 +58,7 @@ export function ProductTable({ products, onDelete }: ProductTableProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {products.map((product) => {
+              {products.length ? products.map((product) => {
                 const margin =
                   product.price > 0 ? ((product.price - product.cost) / product.price) * 100 : 0;
                 const lowStock = product.stock < (product.minimumStock ?? 10);
@@ -109,7 +109,13 @@ export function ProductTable({ products, onDelete }: ProductTableProps) {
                     </TableCell>
                   </TableRow>
                 );
-              })}
+              }) : (
+                <TableRow>
+                  <TableCell colSpan={7} className="py-10 text-center text-sm text-[var(--muted)]">
+                    No hay productos que coincidan con los filtros.
+                  </TableCell>
+                </TableRow>
+              )}
             </TableBody>
           </Table>
         </div>

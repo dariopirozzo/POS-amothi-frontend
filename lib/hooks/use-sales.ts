@@ -22,6 +22,7 @@ export function useCreateSale() {
       queryClient.invalidateQueries({ queryKey: ["analytics"] });
       queryClient.invalidateQueries({ queryKey: ["cash-register"] });
       queryClient.invalidateQueries({ queryKey: ["sales"] });
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
     },
   });
 }
@@ -48,6 +49,10 @@ export function useRetrySaleBilling() {
     mutationFn: (saleId: string) => retrySaleBilling(saleId),
     onSuccess: (sale) => {
       queryClient.invalidateQueries({ queryKey: ["sales"] });
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
+      queryClient.invalidateQueries({ queryKey: ["cash-register"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       queryClient.setQueryData(["sales", "detail", sale.id], sale);
     },

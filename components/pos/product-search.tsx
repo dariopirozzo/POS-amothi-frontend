@@ -42,6 +42,7 @@ type ProductSearchProps = {
     invoiceType: InvoiceType;
     paymentMethod: PaymentMethod;
     paymentBreakdown?: PaymentAllocation[];
+    discountPercentage?: number;
     printRequested?: boolean;
   }) => Promise<void>;
 };
@@ -134,6 +135,7 @@ export function ProductSearch({
   const [createForm, setCreateForm] = useState<CreateProductInput>(() => buildProductTemplate(""));
   const [invoiceType, setInvoiceType] = useState<InvoiceType>("consumer_final");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [cashDiscountPercent, setCashDiscountPercent] = useState("0");
   const [selectedMixedMethods, setSelectedMixedMethods] = useState<SinglePaymentMethod[]>([
     "cash",
     "debit_card",
@@ -284,6 +286,30 @@ export function ProductSearch({
     [mixedBreakdown],
   );
 
+  const effectiveCashDiscountPercent = useMemo(() => {
+    if (paymentMethod !== "cash") {
+      return 0;
+    }
+
+    const parsed = Number(cashDiscountPercent);
+
+    if (!Number.isFinite(parsed)) {
+      return 0;
+    }
+
+    return Number(Math.min(100, Math.max(0, parsed)).toFixed(2));
+  }, [cashDiscountPercent, paymentMethod]);
+
+  const cashDiscountAmount = useMemo(
+    () => Number(((total * effectiveCashDiscountPercent) / 100).toFixed(2)),
+    [effectiveCashDiscountPercent, total],
+  );
+
+  const totalToPay = useMemo(
+    () => Number(Math.max(total - cashDiscountAmount, 0).toFixed(2)),
+    [cashDiscountAmount, total],
+  );
+
   const canCheckout =
     cart.length > 0 &&
     (paymentMethod !== "mixed" ||
@@ -311,6 +337,21 @@ export function ProductSearch({
     if (method === "mixed") {
       setMixedAmounts(splitMixedAmounts(total, selectedMixedMethods));
     }
+  };
+
+  const handleCashDiscountChange = (value: string) => {
+    if (value === "") {
+      setCashDiscountPercent("");
+      return;
+    }
+
+    const parsed = Number(value);
+
+    if (!Number.isFinite(parsed)) {
+      return;
+    }
+
+    setCashDiscountPercent(String(Math.min(100, Math.max(0, parsed))));
   };
 
   const handleCreateFromScan = useCallback(
@@ -346,11 +387,13 @@ export function ProductSearch({
       invoiceType,
       paymentMethod,
       paymentBreakdown: paymentMethod === "mixed" ? mixedBreakdown : undefined,
+      discountPercentage: effectiveCashDiscountPercent,
       printRequested: true,
     });
 
     setInvoiceType("consumer_final");
     setPaymentMethod("cash");
+    setCashDiscountPercent("0");
     setSelectedMixedMethods(["cash", "debit_card"]);
     setMixedAmounts(splitMixedAmounts(0, ["cash", "debit_card"]));
     setSearch("");
@@ -369,7 +412,7 @@ export function ProductSearch({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{cartUnits} unidades</Badge>
-              <Badge variant="outline">{formatCurrency(total)}</Badge>
+              <Badge variant="outline">{formatCurrency(totalToPay)}</Badge>
             </div>
           </div>
         </CardHeader>
@@ -575,6 +618,16 @@ export function ProductSearch({
                     <span>Pago</span>
                     <span>{PAYMENT_METHOD_LABELS[paymentMethod]}</span>
                   </div>
+                  <div className="flex items-center justify-between text-[var(--muted)]">
+                    <span>Subtotal</span>
+                    <span>{formatCurrency(total)}</span>
+                  </div>
+                  {paymentMethod === "cash" && effectiveCashDiscountPercent > 0 ? (
+                    <div className="flex items-center justify-between text-[var(--primary-strong)]">
+                      <span>Descuento efectivo ({effectiveCashDiscountPercent}%)</span>
+                      <span>-{formatCurrency(cashDiscountAmount)}</span>
+                    </div>
+                  ) : null}
                   <div className="border-t border-[var(--border)] pt-3">
                     <div className="flex items-end justify-between gap-3">
                       <div>
@@ -582,7 +635,7 @@ export function ProductSearch({
                           Importe total
                         </p>
                         <p className="mt-2 text-4xl font-semibold text-[var(--primary-strong)]">
-                          {formatCurrency(total)}
+                          {formatCurrency(totalToPay)}
                         </p>
                       </div>
                     </div>
@@ -608,6 +661,33 @@ export function ProductSearch({
                   {PAYMENT_METHOD_DESCRIPTIONS[paymentMethod]}
                 </p>
               </div>
+
+              {paymentMethod === "cash" ? (
+                <div className="space-y-3 rounded-[24px] border border-[var(--border)] bg-[var(--background)] p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="cash-discount">Descuento efectivo</Label>
+                    <span className="text-sm font-semibold text-[var(--primary-strong)]">
+                      -{formatCurrency(cashDiscountAmount)}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Input
+                      id="cash-discount"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={cashDiscountPercent}
+                      onChange={(event) => handleCashDiscountChange(event.target.value)}
+                      onBlur={() => setCashDiscountPercent(String(effectiveCashDiscountPercent))}
+                      className="pr-10"
+                    />
+                    <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm font-semibold text-[var(--muted)]">
+                      %
+                    </span>
+                  </div>
+                </div>
+              ) : null}
 
               <div className="space-y-3">
                 <Label>Tipo de comprobante</Label>
@@ -681,7 +761,7 @@ export function ProductSearch({
                           : "font-semibold text-[var(--danger)]"
                       }
                     >
-                      {formatCurrency(mixedTotal)} of {formatCurrency(total)}
+                      {formatCurrency(mixedTotal)} de {formatCurrency(total)}
                     </span>
                   </div>
                 </div>

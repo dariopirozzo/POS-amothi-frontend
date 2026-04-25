@@ -80,6 +80,7 @@ export type SinglePaymentMethod = "cash" | "transfer" | "credit_card" | "debit_c
 export type PaymentMethod = SinglePaymentMethod | "mixed";
 export type TicketStatus = "not_requested" | "ready" | "printed";
 export type BillingStatus = "not_applicable" | "pending" | "billed";
+export type SaleStatus = "completed" | "pending_billing" | "cancelled";
 
 export type PaymentAllocation = {
   method: SinglePaymentMethod;
@@ -90,7 +91,9 @@ export type CreateSaleInput = {
   invoiceType?: InvoiceType;
   paymentMethod: PaymentMethod;
   paymentBreakdown?: PaymentAllocation[];
+  discountPercentage?: number;
   printRequested?: boolean;
+  customerId?: string;
   items: Array<{
     productId: string;
     quantity: number;
@@ -119,9 +122,24 @@ export type FiscalInvoiceData = {
   pdfUrl?: string | null;
 };
 
+export type SaleCustomer = {
+  id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  documentType?: number | null;
+  documentNumber?: string | null;
+  conditionIvaReceptorId?: number | null;
+  address?: string | null;
+};
+
 export type SaleSummary = {
   id: string;
+  status: SaleStatus;
   ticketNumber: number | null;
+  subtotal: number;
+  discountPercentage: number;
+  discountAmount: number;
   total: number;
   createdAt: string;
   invoiceType: InvoiceType;
@@ -133,6 +151,7 @@ export type SaleSummary = {
   billingError: string | null;
   fiscalInvoice: FiscalInvoiceData | null;
   soldBy: CashRegisterOperator | null;
+  customer: SaleCustomer | null;
   cashRegisterSession: SaleSessionSummary | null;
   ticketPayload: Record<string, unknown> | null;
 };
@@ -242,6 +261,35 @@ export type AfipTestTicketResponse = {
     total: number;
     currency: "PES";
   };
+};
+
+export type Customer = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  documentType: number | null;
+  documentNumber: string;
+  conditionIvaReceptorId: number;
+  address: string;
+  notes: string;
+  purchasesCount: number;
+  invoiceACount: number;
+  totalSpent: number;
+  lastPurchaseAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateCustomerInput = {
+  name: string;
+  email?: string;
+  phone?: string;
+  documentType?: number;
+  documentNumber?: string;
+  conditionIvaReceptorId?: number;
+  address?: string;
+  notes?: string;
 };
 
 export type NotificationSeverity = "info" | "warning" | "critical" | "success";

@@ -353,6 +353,18 @@ export default function PurchasesPage() {
                           {saleDetail.data.billingError}
                         </div>
                       ) : null}
+                      {saleDetail.data.discountAmount > 0 ? (
+                        <>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[var(--muted)]">Subtotal</span>
+                            <span>{formatCurrency(saleDetail.data.subtotal)}</span>
+                          </div>
+                          <div className="flex items-center justify-between text-[var(--primary-strong)]">
+                            <span>Descuento ({saleDetail.data.discountPercentage}%)</span>
+                            <span>-{formatCurrency(saleDetail.data.discountAmount)}</span>
+                          </div>
+                        </>
+                      ) : null}
                       <div className="flex items-center justify-between font-semibold text-[var(--foreground)]">
                         <span>Total</span>
                         <span>{formatCurrency(saleDetail.data.total)}</span>

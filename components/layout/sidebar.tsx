@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight, X } from "lucide-react";
@@ -39,10 +40,14 @@ export function Sidebar({ mobile = false }: SidebarProps) {
 
       <div className={cn("mb-6 px-2", mobile && "pt-1")}>
         <Link href="/dashboard" onClick={() => setMobileSidebarOpen(false)} className="block">
-          <h2 className="font-[family:var(--font-brand)] text-[2.7rem] font-bold leading-none tracking-[0.01em] text-[var(--primary)] drop-shadow-[0_4px_0_rgba(8,137,123,0.24)]">
-            Amothi
-          </h2>
-          <div className="mt-3 h-px w-20 bg-[linear-gradient(90deg,rgba(0,191,165,0.95)_0%,rgba(0,191,165,0.1)_100%)]" />
+          <Image
+            src="/amothi-wordmark.svg"
+            alt="Amothi"
+            width={720}
+            height={220}
+            priority={!mobile}
+            className="mx-auto h-auto w-full max-w-[220px]"
+          />
         </Link>
       </div>
 

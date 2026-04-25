@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef } from "react";
-import { ScanBarcode, TriangleAlert, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Filter, ScanBarcode, Search, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
@@ -16,6 +16,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCreateProduct, useDeleteProduct, useProducts, useUpdateProduct } from "@/lib/hooks/use-products";
 import { type CreateProductInput, type Product } from "@/lib/api";
@@ -43,11 +46,30 @@ function buildScannedProduct(barcode: string): CreateProductInput {
   };
 }
 
+function categoryLabel(category?: string) {
+  switch (category) {
+    case "beverages":
+      return "Bebidas";
+    case "snacks":
+      return "Snacks";
+    case "cleaning":
+      return "Limpieza";
+    case "services":
+      return "Servicios";
+    default:
+      return "General";
+  }
+}
+
 export default function ProductsPage() {
   const { data: products, isLoading, isError } = useProducts();
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
   const deleteProduct = useDeleteProduct();
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [lowStockModalOpen, setLowStockModalOpen] = useState(false);
+  const [lowStockSearch, setLowStockSearch] = useState("");
   const pendingBarcodeScan = useStore((state) => state.pendingBarcodeScan);
   const queuePendingBarcodeScan = useStore((state) => state.queuePendingBarcodeScan);
   const clearPendingBarcodeScan = useStore((state) => state.clearPendingBarcodeScan);
@@ -75,8 +97,43 @@ export default function ProductsPage() {
     }
   };
 
-  const lowStockProducts =
-    products?.filter((product) => product.stock < (product.minimumStock ?? 0)) ?? [];
+  const lowStockProducts = useMemo(
+    () =>
+      (products ?? [])
+        .filter((product) => product.stock < (product.minimumStock ?? 0))
+        .sort((a, b) => {
+          const shortageA = Math.max((a.minimumStock ?? 0) - a.stock, 0);
+          const shortageB = Math.max((b.minimumStock ?? 0) - b.stock, 0);
+
+          if (shortageA !== shortageB) {
+            return shortageB - shortageA;
+          }
+
+          return a.stock - b.stock;
+        }),
+    [products],
+  );
+  const lowStockSearchResults = useMemo(() => {
+    const normalizedSearch = lowStockSearch.trim().toLowerCase();
+
+    if (!normalizedSearch) {
+      return lowStockProducts;
+    }
+
+    return lowStockProducts.filter((product) =>
+      [
+        product.name,
+        product.barcode ?? "",
+        product.supplier ?? "",
+        product.category ?? "",
+        categoryLabel(product.category),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedSearch),
+    );
+  }, [lowStockProducts, lowStockSearch]);
+  const visibleLowStockProducts = lowStockSearchResults.slice(0, 6);
 
   const scannedProduct = useMemo(() => {
     if (!pendingBarcodeScan || !products) {
@@ -152,20 +209,45 @@ export default function ProductsPage() {
     announcedScanIdRef.current = null;
   };
 
-  const categoryLabel = (category?: string) => {
-    switch (category) {
-      case "beverages":
-        return "Bebidas";
-      case "snacks":
-        return "Snacks";
-      case "cleaning":
-        return "Limpieza";
-      case "services":
-        return "Servicios";
-      default:
-        return "General";
+  const categoryOptions = useMemo(() => {
+    const categories = new Map<string, string>();
+
+    for (const product of products ?? []) {
+      const category = product.category?.trim() || "general";
+      categories.set(category, categoryLabel(category));
     }
-  };
+
+    return [...categories.entries()].sort((a, b) => a[1].localeCompare(b[1], "es"));
+  }, [products]);
+
+  const filteredProducts = useMemo(() => {
+    const normalizedSearch = search.trim().toLowerCase();
+
+    return (products ?? []).filter((product) => {
+      const category = product.category?.trim() || "general";
+      const matchesCategory = categoryFilter === "all" || category === categoryFilter;
+
+      if (!matchesCategory) {
+        return false;
+      }
+
+      if (!normalizedSearch) {
+        return true;
+      }
+
+      const searchable = [
+        product.name,
+        product.barcode ?? "",
+        product.supplier ?? "",
+        category,
+        categoryLabel(category),
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      return searchable.includes(normalizedSearch);
+    });
+  }, [categoryFilter, products, search]);
 
   return (
     <AppShell title="Productos" subtitle="Catálogo y control de stock en una sola lista">
@@ -177,10 +259,11 @@ export default function ProductsPage() {
               <div>
                 <CardDescription>Atención</CardDescription>
                 <CardTitle className="text-3xl">Qué necesita atención</CardTitle>
-                <p className="mt-2 max-w-2xl text-sm text-[var(--muted)]">
-                  Los productos con stock bajo aparecen acá para que la reposición ocurra antes de
-                  que falten en caja.
-                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <span className="rounded-full bg-[rgba(255,179,0,0.16)] px-3 py-1 text-sm font-semibold text-[#7A5200]">
+                    {lowStockProducts.length} productos
+                  </span>
+                </div>
               </div>
               <Button asChild>
                 <Link href="/products/new">Agregar producto</Link>
@@ -195,30 +278,50 @@ export default function ProductsPage() {
                 ))}
               </div>
             ) : lowStockProducts.length ? (
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {lowStockProducts.map((product) => (
-                  <div
-                    key={product.id}
-                    className="rounded-[24px] border border-[rgba(255,179,0,0.25)] bg-[rgba(255,179,0,0.08)] p-4"
-                  >
-                    <div className="flex items-start gap-3">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[rgba(255,179,0,0.18)] text-[#7A5200]">
-                        <TriangleAlert className="h-5 w-5" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-base font-semibold text-[var(--foreground)]">
-                          {product.name}
-                        </p>
-                        <p className="mt-1 text-sm text-[var(--muted)]">
-                          Stock {product.stock} de mínimo {product.minimumStock}
-                        </p>
-                        <p className="mt-2 text-xs text-[var(--muted)]">
-                          {product.supplier || categoryLabel(product.category) || "Ítem manual"}
-                        </p>
-                      </div>
-                    </div>
+              <div className="space-y-3">
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="relative min-w-0 flex-1">
+                    <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+                    <Input
+                      value={lowStockSearch}
+                      onChange={(event) => setLowStockSearch(event.target.value)}
+                      placeholder="Buscar producto con stock bajo"
+                      className="pl-11"
+                    />
                   </div>
-                ))}
+                  <Button variant="outline" onClick={() => setLowStockModalOpen(true)}>
+                    Ver todos
+                  </Button>
+                </div>
+
+                {visibleLowStockProducts.length ? (
+                  <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                    {visibleLowStockProducts.map((product) => (
+                      <div
+                        key={product.id}
+                        className="rounded-2xl border border-[rgba(255,179,0,0.25)] bg-[rgba(255,179,0,0.08)] p-3"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[rgba(255,179,0,0.18)] text-[#7A5200]">
+                            <TriangleAlert className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-[var(--foreground)]">
+                              {product.name}
+                            </p>
+                            <p className="mt-1 text-xs text-[var(--muted)]">
+                              Stock {product.stock} de mínimo {product.minimumStock}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-white/70 p-4 text-sm text-[var(--muted)]">
+                    No hay alertas que coincidan con la búsqueda.
+                  </div>
+                )}
               </div>
             ) : (
               <div className="rounded-[24px] border border-[var(--border)] bg-white/80 p-4 text-sm text-[var(--muted)]">
@@ -230,7 +333,60 @@ export default function ProductsPage() {
 
         {isLoading ? <Skeleton className="h-[520px]" /> : null}
 
-        {products ? <ProductTable products={products} onDelete={handleDelete} /> : null}
+        {products ? (
+          <>
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <CardDescription>Catálogo</CardDescription>
+                    <CardTitle>Buscar y filtrar</CardTitle>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm text-[var(--muted)]">
+                    <Filter className="h-4 w-4" />
+                    <span>
+                      {filteredProducts.length} de {products.length} productos
+                    </span>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_260px]">
+                  <div className="space-y-2">
+                    <Label htmlFor="product-search">Buscar producto</Label>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+                      <Input
+                        id="product-search"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder="Nombre, código o proveedor"
+                        className="pl-11"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="product-category-filter">Categoría</Label>
+                    <Select
+                      id="product-category-filter"
+                      value={categoryFilter}
+                      onChange={(event) => setCategoryFilter(event.target.value)}
+                    >
+                      <option value="all">Todas las categorías</option>
+                      {categoryOptions.map(([category, label]) => (
+                        <option key={category} value={category}>
+                          {label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <ProductTable products={filteredProducts} onDelete={handleDelete} />
+          </>
+        ) : null}
 
         {isError ? (
           <Card>
@@ -240,6 +396,64 @@ export default function ProductsPage() {
           </Card>
         ) : null}
       </div>
+
+      {lowStockModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(28,39,39,0.34)] p-4 backdrop-blur-sm sm:items-center">
+          <div className="max-h-[calc(100vh-2rem)] w-full max-w-4xl overflow-hidden rounded-[28px] border border-[var(--border)] bg-[rgba(248,251,248,0.98)] shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] p-4 sm:p-5">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
+                  Stock bajo
+                </p>
+                <h2 className="mt-1 text-2xl font-semibold text-[var(--foreground)]">
+                  {lowStockProducts.length} productos necesitan atención
+                </h2>
+              </div>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => setLowStockModalOpen(false)}
+                aria-label="Cerrar alertas de stock"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="max-h-[70vh] overflow-y-auto p-4 sm:p-5">
+              <div className="space-y-2">
+                {lowStockSearchResults.length ? lowStockSearchResults.map((product) => {
+                  const shortage = Math.max((product.minimumStock ?? 0) - product.stock, 0);
+
+                  return (
+                    <div
+                      key={product.id}
+                      className="grid gap-3 rounded-2xl border border-[var(--border)] bg-white/84 p-3 sm:grid-cols-[minmax(0,1fr)_160px_120px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[var(--foreground)]">
+                          {product.name}
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--muted)]">
+                          {product.supplier || categoryLabel(product.category) || "Ítem manual"}
+                        </p>
+                      </div>
+                      <div className="text-sm text-[var(--muted)]">
+                        Stock {product.stock} de {product.minimumStock}
+                      </div>
+                      <div className="text-sm font-semibold text-[#7A5200]">
+                        Faltan {shortage}
+                      </div>
+                    </div>
+                  );
+                }) : (
+                  <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-white/70 p-6 text-center text-sm text-[var(--muted)]">
+                    No hay alertas que coincidan con la búsqueda.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {scannerModal ? (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(28,39,39,0.34)] p-4 backdrop-blur-sm sm:items-center">

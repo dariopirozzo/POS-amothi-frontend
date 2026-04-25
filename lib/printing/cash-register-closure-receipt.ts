@@ -11,6 +11,12 @@ const PAYMENT_LABELS = {
   debit_card: "TARJETA DEBITO",
 } as const;
 
+const RECEIPT_PAPER_WIDTH_MM = 80;
+const RECEIPT_MARGIN_MM = 4;
+const RECEIPT_CONTENT_WIDTH_MM = RECEIPT_PAPER_WIDTH_MM - RECEIPT_MARGIN_MM * 2;
+const RECEIPT_RIGHT_EDGE_MM = RECEIPT_PAPER_WIDTH_MM - RECEIPT_MARGIN_MM;
+const RECEIPT_CENTER_X_MM = RECEIPT_PAPER_WIDTH_MM / 2;
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
@@ -93,23 +99,23 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
       }
       body { text-transform: uppercase; }
       .ticket {
-        width: 59mm;
+        width: ${RECEIPT_PAPER_WIDTH_MM}mm;
         margin: 0 auto;
-        padding: 3mm 0 5mm;
-        font-size: 10px;
-        line-height: 1.18;
+        padding: 5mm ${RECEIPT_MARGIN_MM}mm 6mm;
+        font-size: 11px;
+        line-height: 1.24;
       }
       .center {
         text-align: center;
       }
       .store-name {
-        font-size: 18px;
+        font-size: 20px;
         font-weight: 700;
         letter-spacing: 0.04em;
       }
       .title {
         margin-top: 2px;
-        font-size: 12px;
+        font-size: 13px;
         font-weight: 700;
       }
       .line {
@@ -132,7 +138,7 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
       }
       .value {
         flex: 0 0 auto;
-        max-width: 24mm;
+        max-width: 34mm;
         text-align: right;
         white-space: pre-wrap;
         word-break: break-word;
@@ -145,20 +151,20 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
         margin-bottom: 4px;
       }
       .total-row {
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 700;
       }
       @page {
-        size: 65mm auto;
+        size: ${RECEIPT_PAPER_WIDTH_MM}mm auto;
         margin: 0;
       }
       @media print {
         html, body {
-          width: 65mm;
+          width: ${RECEIPT_PAPER_WIDTH_MM}mm;
         }
         .ticket {
-          width: 59mm;
-          padding-top: 3mm;
+          width: ${RECEIPT_PAPER_WIDTH_MM}mm;
+          padding-top: 5mm;
         }
       }
     </style>
@@ -203,15 +209,15 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
 
 export function downloadCashRegisterClosureReceiptPdf(closure: CashRegisterClosure) {
   const estimatedHeight = 120 + Object.keys(closure.paymentTotals).length * 6;
-  const doc = new jsPDF({ unit: "mm", format: [65, estimatedHeight] });
+  const doc = new jsPDF({ unit: "mm", format: [RECEIPT_PAPER_WIDTH_MM, estimatedHeight] });
   let y = 6;
 
   const centerLine = (text: string, size = 9, bold = false) => {
     doc.setFont("courier", bold ? "bold" : "normal");
     doc.setFontSize(size);
-    const lines = doc.splitTextToSize(text, 51);
+    const lines = doc.splitTextToSize(text, RECEIPT_CONTENT_WIDTH_MM);
     lines.forEach((line: string) => {
-      doc.text(line, 32.5, y, { align: "center" });
+      doc.text(line, RECEIPT_CENTER_X_MM, y, { align: "center" });
       y += size >= 11 ? 4.8 : 4.2;
     });
   };
@@ -219,18 +225,18 @@ export function downloadCashRegisterClosureReceiptPdf(closure: CashRegisterClosu
   const twoCol = (left: string, right: string, size = 8, bold = false) => {
     doc.setFont("courier", bold ? "bold" : "normal");
     doc.setFontSize(size);
-    const leftLines = doc.splitTextToSize(left, 30);
+    const leftLines = doc.splitTextToSize(left, RECEIPT_CONTENT_WIDTH_MM - 28);
     leftLines.forEach((line: string, index: number) => {
-      doc.text(line, 3, y);
+      doc.text(line, RECEIPT_MARGIN_MM, y);
       if (index === 0) {
-        doc.text(right, 62, y, { align: "right" });
+        doc.text(right, RECEIPT_RIGHT_EDGE_MM, y, { align: "right" });
       }
       y += 4;
     });
   };
 
   const separator = () => {
-    doc.line(3, y, 62, y);
+    doc.line(RECEIPT_MARGIN_MM, y, RECEIPT_RIGHT_EDGE_MM, y);
     y += 4;
   };
 
@@ -268,7 +274,7 @@ export function downloadCashRegisterClosureReceiptPdf(closure: CashRegisterClosu
 }
 
 export async function tryPrintCashRegisterClosureReceipt(closure: CashRegisterClosure) {
-  const popup = window.open("", "_blank", "noopener,noreferrer,width=360,height=720");
+  const popup = window.open("", "_blank", "noopener,noreferrer,width=420,height=720");
 
   if (!popup) {
     return false;

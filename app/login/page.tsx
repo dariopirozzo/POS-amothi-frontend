@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -97,7 +98,17 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-[520px]">
-        <CardHeader>
+        <CardHeader className="items-center text-center">
+          <div className="mb-2 w-full max-w-[300px]">
+            <Image
+              src="/amothi-logo-clean.jpeg"
+              alt="Amothi Perfumería y Artículos de Limpieza"
+              width={610}
+              height={466}
+              priority
+              className="h-auto w-full rounded-[20px]"
+            />
+          </div>
           <CardDescription>
             {isCheckingSetup
               ? "Verificando estado"

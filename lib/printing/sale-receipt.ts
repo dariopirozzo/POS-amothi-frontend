@@ -13,12 +13,12 @@ const PAYMENT_LABELS = {
   mixed: "PAGO MIXTO",
 } as const;
 
-const RECEIPT_PAPER_WIDTH_MM = 76;
+const RECEIPT_PAPER_WIDTH_MM = 80;
 const RECEIPT_MARGIN_MM = 4;
 const RECEIPT_CONTENT_WIDTH_MM = RECEIPT_PAPER_WIDTH_MM - RECEIPT_MARGIN_MM * 2;
 const RECEIPT_RIGHT_EDGE_MM = RECEIPT_PAPER_WIDTH_MM - RECEIPT_MARGIN_MM;
 const RECEIPT_CENTER_X_MM = RECEIPT_PAPER_WIDTH_MM / 2;
-const RECEIPT_QR_SIZE_MM = 28;
+const RECEIPT_QR_SIZE_MM = 30;
 const RECEIPT_MANUAL_TEAR_FEED_MM = 28;
 
 type AnySale = SaleSummary | SaleDetail;
@@ -29,6 +29,17 @@ type TicketItem = {
   unitPrice: number;
   lineTotal: number;
   barcode?: string | null;
+};
+
+type TicketCustomer = {
+  id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  documentType?: number | null;
+  documentNumber?: string | null;
+  conditionIvaReceptorId?: number | null;
+  address?: string | null;
 };
 
 type TicketPayload = {
@@ -42,10 +53,14 @@ type TicketPayload = {
   invoiceType: "consumer_final" | "fiscal_ticket";
   paymentMethod: AnySale["paymentMethod"];
   paymentBreakdown: AnySale["paymentBreakdown"];
+  subtotal: number;
+  discountPercentage: number;
+  discountAmount: number;
   total: number;
   billingStatus: AnySale["billingStatus"];
   billingError: string | null;
   fiscalInvoice: AnySale["fiscalInvoice"];
+  customer: TicketCustomer | null;
   items: TicketItem[];
 };
 
@@ -115,6 +130,33 @@ function formatTaxRateLabel(taxRate: number) {
   return Number.isInteger(normalized) ? String(normalized) : String(normalized).replace(/\.?0+$/, "");
 }
 
+function customerDocumentTypeLabel(documentType?: number | null) {
+  switch (documentType) {
+    case 80:
+      return "CUIT";
+    case 86:
+      return "CUIL";
+    case 96:
+      return "DNI";
+    default:
+      return "DOC";
+  }
+}
+
+function buildCustomerHtml(customer: TicketCustomer | null) {
+  if (!customer) {
+    return "";
+  }
+
+  const documentNumber = customer.documentNumber?.trim();
+  const address = customer.address?.trim();
+
+  return `
+      <div class="line">CLIENTE: ${escapeHtml(customer.name.toUpperCase())}</div>
+      ${documentNumber ? `<div class="line">${escapeHtml(customerDocumentTypeLabel(customer.documentType))}: ${escapeHtml(documentNumber)}</div>` : ""}
+      ${address ? `<div class="line">DOMICILIO: ${escapeHtml(address.toUpperCase())}</div>` : ""}`;
+}
+
 function calculateVatAmount(total: number, taxRate: number) {
   if (!Number.isFinite(taxRate) || taxRate <= 0) {
     return 0;
@@ -124,7 +166,15 @@ function calculateVatAmount(total: number, taxRate: number) {
   return roundAmount(total - netAmount);
 }
 
-function invoiceLabel(invoiceType: TicketPayload["invoiceType"]) {
+function invoiceLabel(invoiceType: TicketPayload["invoiceType"], fiscalInvoice: TicketPayload["fiscalInvoice"]) {
+  if (fiscalInvoice?.voucherType === 1) {
+    return "FACTURA A";
+  }
+
+  if (fiscalInvoice?.voucherType === 11) {
+    return "FACTURA C";
+  }
+
   return invoiceType === "fiscal_ticket" ? "TICKET FISCAL" : "CONSUMIDOR FINAL";
 }
 
@@ -146,6 +196,19 @@ function extractTicketPayload(sale: AnySale): TicketPayload {
   const payload = (sale.ticketPayload ?? {}) as Partial<TicketPayload>;
   const detailItems = "items" in sale ? sale.items : [];
   const itemsFromPayload = Array.isArray(payload.items) ? payload.items : [];
+  const fallbackItemsSubtotal = detailItems.reduce((sum, item) => sum + item.total, 0);
+  const saleSubtotal =
+    typeof payload.subtotal === "number"
+      ? payload.subtotal
+      : typeof sale.subtotal === "number"
+        ? sale.subtotal
+        : fallbackItemsSubtotal || sale.total;
+  const saleDiscountAmount =
+    typeof payload.discountAmount === "number"
+      ? payload.discountAmount
+      : typeof sale.discountAmount === "number"
+        ? sale.discountAmount
+        : Math.max(0, saleSubtotal - sale.total);
 
   return {
     saleId: payload.saleId ?? sale.id,
@@ -162,10 +225,19 @@ function extractTicketPayload(sale: AnySale): TicketPayload {
     invoiceType: payload.invoiceType ?? sale.invoiceType,
     paymentMethod: payload.paymentMethod ?? sale.paymentMethod,
     paymentBreakdown: payload.paymentBreakdown ?? sale.paymentBreakdown,
+    subtotal: saleSubtotal,
+    discountPercentage:
+      typeof payload.discountPercentage === "number"
+        ? payload.discountPercentage
+        : typeof sale.discountPercentage === "number"
+          ? sale.discountPercentage
+          : 0,
+    discountAmount: saleDiscountAmount,
     total: payload.total ?? sale.total,
     billingStatus: payload.billingStatus ?? sale.billingStatus,
     billingError: payload.billingError ?? sale.billingError,
     fiscalInvoice: payload.fiscalInvoice ?? sale.fiscalInvoice,
+    customer: payload.customer ?? sale.customer ?? null,
     items:
       itemsFromPayload.length > 0
         ? itemsFromPayload
@@ -189,10 +261,12 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
     fiscalInvoice: printableFiscalInvoice,
   });
   const vatAmount = calculateVatAmount(payload.total, payload.taxRate);
+  const showDiscount = payload.discountAmount > 0;
   const showConsumerLabel =
     printableInvoiceType === "consumer_final" ||
     printableFiscalInvoice?.documentType === 99 ||
     printableFiscalInvoice?.documentNumber === 0;
+  const customerHtml = buildCustomerHtml(payload.customer);
 
   const paymentRows = payload.paymentBreakdown
     .map(
@@ -238,12 +312,12 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
       .ticket {
         width: ${RECEIPT_PAPER_WIDTH_MM}mm;
         margin: 0 auto;
-        padding: 4mm ${RECEIPT_MARGIN_MM}mm 0;
-        font-size: 10.5px;
-        line-height: 1.24;
+        padding: 5mm ${RECEIPT_MARGIN_MM}mm 0;
+        font-size: 11px;
+        line-height: 1.25;
       }
       .store-name {
-        font-size: 18px;
+        font-size: 20px;
         font-weight: 700;
         letter-spacing: 0.04em;
       }
@@ -282,7 +356,7 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
         font-weight: 700;
       }
       .total-row {
-        font-size: 17px;
+        font-size: 18px;
         font-weight: 700;
         margin-top: 3px;
       }
@@ -298,8 +372,8 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
         text-align: center;
       }
       .qr-block img {
-        width: 106px;
-        height: 106px;
+        width: ${RECEIPT_QR_SIZE_MM}mm;
+        height: ${RECEIPT_QR_SIZE_MM}mm;
         display: block;
         margin: 0 auto 6px;
       }
@@ -329,10 +403,11 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
       ${payload.businessAddress ? `<div class="line">${escapeHtml(payload.businessAddress.toUpperCase())}</div>` : ""}
       ${payload.businessCuil ? `<div class="line">CUIT NRO.: ${escapeHtml(payload.businessCuil)}</div>` : ""}
       ${showConsumerLabel ? '<div class="line">A CONSUMIDOR FINAL</div>' : ""}
+      ${customerHtml}
 
       <div class="separator"></div>
 
-      <div class="line">COD. ${escapeHtml(formatTicketCode(printableInvoiceType, printableFiscalInvoice))} - ${escapeHtml(invoiceLabel(printableInvoiceType))}</div>
+      <div class="line">COD. ${escapeHtml(formatTicketCode(printableInvoiceType, printableFiscalInvoice))} - ${escapeHtml(invoiceLabel(printableInvoiceType, printableFiscalInvoice))}</div>
       <div class="line">P.V. NRO. ${escapeHtml(formatPointOfSale(printableFiscalInvoice))} - NRO. T. ${escapeHtml(formatTicketNumber(payload.ticketNumber))}</div>
       <div class="line">FECHA ${escapeHtml(formatTicketDate(payload.createdAt))}    HORA ${escapeHtml(formatTicketTime(payload.createdAt))}</div>
 
@@ -344,8 +419,17 @@ export async function buildSaleReceiptHtml(sale: AnySale) {
 
       <div class="row">
         <span class="label strong">SUBTOTAL</span>
-        <span class="value strong">${escapeHtml(formatTicketAmount(payload.total))}</span>
+        <span class="value strong">${escapeHtml(formatTicketAmount(payload.subtotal))}</span>
       </div>
+      ${
+        showDiscount
+          ? `
+      <div class="row">
+        <span class="label">DESCUENTO ${escapeHtml(formatTicketAmount(payload.discountPercentage))}%</span>
+        <span class="value">-${escapeHtml(formatTicketAmount(payload.discountAmount))}</span>
+      </div>`
+          : ""
+      }
 
       <div class="separator"></div>
 
@@ -453,6 +537,8 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
     110 +
       payload.items.length * 11 +
       payload.paymentBreakdown.length * 7 +
+      (payload.discountAmount > 0 ? 7 : 0) +
+      (payload.customer ? 14 : 0) +
       (shouldShowPendingBillingWarning(payload) ? 18 : 0) +
       (qrDataUrl ? 45 : 0) +
       (printableFiscalInvoice ? 16 : 0) +
@@ -483,7 +569,7 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
   const twoCol = (left: string, right: string, size = 9, bold = false) => {
     doc.setFont("courier", bold ? "bold" : "normal");
     doc.setFontSize(size);
-    const leftLines = doc.splitTextToSize(left, 47);
+    const leftLines = doc.splitTextToSize(left, RECEIPT_CONTENT_WIDTH_MM - 22);
     leftLines.forEach((line: string, index: number) => {
       doc.text(line, RECEIPT_MARGIN_MM, y);
       if (index === 0) {
@@ -499,6 +585,7 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
   };
 
   const vatAmount = calculateVatAmount(payload.total, payload.taxRate);
+  const showDiscount = payload.discountAmount > 0;
   const showConsumerLabel =
     printableInvoiceType === "consumer_final" ||
     printableFiscalInvoice?.documentType === 99 ||
@@ -514,10 +601,19 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
   if (showConsumerLabel) {
     leftLine("A CONSUMIDOR FINAL", 9);
   }
+  if (payload.customer) {
+    leftLine(`CLIENTE: ${payload.customer.name.toUpperCase()}`, 9);
+    if (payload.customer.documentNumber) {
+      leftLine(`${customerDocumentTypeLabel(payload.customer.documentType)}: ${payload.customer.documentNumber}`, 9);
+    }
+    if (payload.customer.address) {
+      leftLine(`DOMICILIO: ${payload.customer.address.toUpperCase()}`, 8);
+    }
+  }
 
   separator();
 
-  leftLine(`COD. ${formatTicketCode(printableInvoiceType, printableFiscalInvoice)} - ${invoiceLabel(printableInvoiceType)}`, 9);
+  leftLine(`COD. ${formatTicketCode(printableInvoiceType, printableFiscalInvoice)} - ${invoiceLabel(printableInvoiceType, printableFiscalInvoice)}`, 9);
   leftLine(`P.V. NRO. ${formatPointOfSale(printableFiscalInvoice)} - NRO. T. ${formatTicketNumber(payload.ticketNumber)}`, 9);
   leftLine(`FECHA ${formatTicketDate(payload.createdAt)}    HORA ${formatTicketTime(payload.createdAt)}`, 9);
 
@@ -533,7 +629,10 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
   });
 
   separator();
-  twoCol("SUBTOTAL", formatTicketAmount(payload.total), 9, true);
+  twoCol("SUBTOTAL", formatTicketAmount(payload.subtotal), 9, true);
+  if (showDiscount) {
+    twoCol(`DESCUENTO ${formatTicketAmount(payload.discountPercentage)}%`, `-${formatTicketAmount(payload.discountAmount)}`, 9);
+  }
 
   separator();
   leftLine("RECIBIMOS", 9, true);
