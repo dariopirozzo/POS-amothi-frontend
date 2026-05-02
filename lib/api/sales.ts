@@ -27,3 +27,9 @@ export function retrySaleBilling(id: string) {
     method: "POST",
   });
 }
+
+export function deleteSale(id: string) {
+  return apiRequest<void>(`/sales/${id}`, {
+    method: "DELETE",
+  });
+}

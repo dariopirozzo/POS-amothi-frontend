@@ -22,6 +22,7 @@ type AppState = {
   addToCart: (product: Product) => void;
   removeFromCart: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
+  updatePrice: (productId: string, price: number) => void;
   clearCart: () => void;
   cartTotal: () => number;
   cartCount: () => number;
@@ -69,6 +70,16 @@ export const useStore = create<AppState>((set, get) => ({
     set((state) => ({
       cart: state.cart.map((item) =>
         item.product.id === productId ? { ...item, quantity } : item,
+      ),
+    }));
+  },
+
+  updatePrice: (productId, price) => {
+    const safePrice = Number.isFinite(price) ? Math.max(0, Number(price.toFixed(2))) : 0;
+
+    set((state) => ({
+      cart: state.cart.map((item) =>
+        item.product.id === productId ? { ...item, price: safePrice } : item,
       ),
     }));
   },

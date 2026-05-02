@@ -36,6 +36,7 @@ type ProductSearchProps = {
   isSubmitting?: boolean;
   onAddProduct: (product: Product) => Promise<void> | void;
   onUpdateQuantity: (productId: string, quantity: number) => void;
+  onUpdatePrice: (productId: string, price: string) => void;
   onRemove: (productId: string) => void;
   onClearCart: () => void;
   onCheckout: (payload: {
@@ -125,6 +126,7 @@ export function ProductSearch({
   isSubmitting,
   onAddProduct,
   onUpdateQuantity,
+  onUpdatePrice,
   onRemove,
   onClearCart,
   onCheckout,
@@ -143,6 +145,7 @@ export function ProductSearch({
   const [mixedAmounts, setMixedAmounts] = useState<Record<SinglePaymentMethod, string>>(() =>
     splitMixedAmounts(total, ["cash", "debit_card"]),
   );
+  const [editingPriceProductId, setEditingPriceProductId] = useState<string | null>(null);
 
   const barcodeInputRef = useRef<HTMLInputElement | null>(null);
   const lastHandledRef = useRef<{ value: string; at: number } | null>(null);
@@ -519,7 +522,7 @@ export function ProductSearch({
                 ) : null}
               </div>
 
-              <div className="mt-4 hidden grid-cols-[minmax(0,1fr)_130px_110px_110px_44px] gap-3 px-3 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)] md:grid">
+              <div className="mt-4 hidden grid-cols-[minmax(0,1fr)_130px_150px_110px_44px] gap-3 px-3 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)] md:grid">
                 <span>Detalle del producto</span>
                 <span className="text-center">Cant.</span>
                 <span className="text-right">Precio</span>
@@ -531,17 +534,22 @@ export function ProductSearch({
                 {cart.map((item) => (
                   <div
                     key={item.product.id}
-                    className="rounded-[22px] border border-[var(--border)] bg-[var(--card)] p-4"
+                    className="cursor-pointer rounded-[22px] border border-[var(--border)] bg-[var(--card)] p-4"
+                    onClick={() => setEditingPriceProductId(item.product.id)}
                   >
-                    <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_130px_110px_110px_44px] md:items-center">
-                      <div className="min-w-0">
+                    <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_130px_150px_110px_44px] md:items-center">
+                      <button
+                        type="button"
+                        className="min-w-0 cursor-pointer text-left"
+                        onClick={() => setEditingPriceProductId(item.product.id)}
+                      >
                         <p className="truncate text-sm font-semibold text-[var(--foreground)]">
                           {item.product.name}
                         </p>
                         <p className="mt-1 text-xs text-[var(--muted)]">
                           {item.product.barcode ? `Código ${item.product.barcode}` : "Ítem manual"}
                         </p>
-                      </div>
+                      </button>
 
                       <div className="flex items-center justify-start gap-2 md:justify-center">
                         <div className="flex items-center gap-1 rounded-[18px] border border-[var(--border)] bg-white p-1">
@@ -549,7 +557,10 @@ export function ProductSearch({
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 rounded-xl"
-                            onClick={() => onUpdateQuantity(item.product.id, Math.max(1, item.quantity - 1))}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onUpdateQuantity(item.product.id, Math.max(1, item.quantity - 1));
+                            }}
                           >
                             <Minus className="h-4 w-4" />
                           </Button>
@@ -560,18 +571,45 @@ export function ProductSearch({
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 rounded-xl"
-                            onClick={() => onUpdateQuantity(item.product.id, item.quantity + 1)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onUpdateQuantity(item.product.id, item.quantity + 1);
+                            }}
                           >
                             <Plus className="h-4 w-4" />
                           </Button>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between text-sm md:block md:text-right">
+                      <div className="flex items-center justify-between text-sm md:h-10 md:text-right">
                         <span className="text-[var(--muted)] md:hidden">Precio</span>
-                        <span className="font-medium text-[var(--foreground)]">
-                          {formatCurrency(item.price)}
-                        </span>
+                        {editingPriceProductId === item.product.id ? (
+                          <div className="relative md:ml-auto md:w-[130px]">
+                            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-medium leading-none text-[var(--muted)]">
+                              $
+                            </span>
+                            <Input
+                              type="text"
+                              inputMode="decimal"
+                              value={item.price}
+                              onChange={(event) => onUpdatePrice(item.product.id, event.target.value)}
+                              onBlur={() => setEditingPriceProductId(null)}
+                              onClick={(event) => event.stopPropagation()}
+                              onFocus={(event) => event.currentTarget.select()}
+                              autoFocus
+                              className="h-10 w-full rounded-[16px] border-[var(--border)] bg-white pl-7 pr-3 text-right font-semibold tabular-nums"
+                              aria-label={`Precio de venta para ${item.product.name}`}
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setEditingPriceProductId(item.product.id)}
+                            className="cursor-pointer font-medium text-[var(--foreground)] md:ml-auto md:h-10 md:px-1"
+                          >
+                            {formatCurrency(item.price)}
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-center justify-between text-sm md:block md:text-right">
@@ -586,7 +624,10 @@ export function ProductSearch({
                           size="icon"
                           variant="ghost"
                           className="h-10 w-10"
-                          onClick={() => onRemove(item.product.id)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onRemove(item.product.id);
+                          }}
                           aria-label={`Eliminar ${item.product.name}`}
                         >
                           <Trash2 className="h-4 w-4" />

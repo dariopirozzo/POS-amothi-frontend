@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   closeCashRegister,
+  deleteCashRegisterClosure,
   getCashRegisterClosureDetail,
   getCashRegisterClosures,
   getCashRegisterMonthlySummary,
@@ -90,6 +91,18 @@ export function useRegisterSupplierPayment() {
       registerSupplierPayment(sessionId, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cash-register"] });
+    },
+  });
+}
+
+export function useDeleteCashRegisterClosure() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (closureId: string) => deleteCashRegisterClosure(closureId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["cash-register"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
   });
 }

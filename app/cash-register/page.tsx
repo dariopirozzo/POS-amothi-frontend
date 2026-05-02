@@ -6,6 +6,7 @@ import {
   Clock3,
   Plus,
   RotateCcw,
+  Trash2,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -31,6 +32,7 @@ import {
   useCashRegisterOverview,
   useCashRegisterSummaryByRange,
   useCloseCashRegister,
+  useDeleteCashRegisterClosure,
   useOpenCashRegister,
   useRegisterSupplierPayment,
 } from "@/lib/hooks/use-cash-register";
@@ -82,6 +84,7 @@ export default function CashRegisterPage() {
   const { data, isLoading, isError, error: overviewError } = useCashRegisterOverview();
   const { data: allClosures } = useCashRegisterClosures();
   const closeCash = useCloseCashRegister();
+  const deleteClosure = useDeleteCashRegisterClosure();
   const openCash = useOpenCashRegister();
   const registerSupplierPayment = useRegisterSupplierPayment();
 
@@ -98,6 +101,7 @@ export default function CashRegisterPage() {
 
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const [selectedClosureId, setSelectedClosureId] = useState<string | null>(null);
+  const [closureToDeleteId, setClosureToDeleteId] = useState<string | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<{ url: string; fileName: string } | null>(null);
   const previewCleanupRef = useRef<(() => void) | null>(null);
   const receiptIframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -272,6 +276,23 @@ export default function CashRegisterPage() {
 
   const closeClosureDetail = () => {
     setSelectedClosureId(null);
+  };
+
+  const handleDeleteClosure = async () => {
+    if (!closureToDeleteId) {
+      return;
+    }
+
+    try {
+      await deleteClosure.mutateAsync(closureToDeleteId);
+      if (selectedClosureId === closureToDeleteId) {
+        closeClosureDetail();
+      }
+      setClosureToDeleteId(null);
+      toast.success("Cierre eliminado.");
+    } catch (error) {
+      toast.error(formatApiError(error, "No se pudo eliminar el cierre."));
+    }
   };
 
   const salePreviewSrc = saleDetail.data?.fiscalInvoice?.pdfUrl || receiptPreview?.url || null;
@@ -464,6 +485,7 @@ export default function CashRegisterPage() {
                             <TableHead>Total de caja</TableHead>
                             <TableHead>Diferencia</TableHead>
                             <TableHead>Detalle</TableHead>
+                            <TableHead className="text-right">Acciones</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -484,6 +506,23 @@ export default function CashRegisterPage() {
                               <TableCell>
                                 <Button type="button" variant="outline" size="sm" onClick={() => setSelectedClosureId(closure.id)}>
                                   Ver detalle
+                                </Button>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-9 w-9"
+                                  disabled={deleteClosure.isPending && deleteClosure.variables === closure.id}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setClosureToDeleteId(closure.id);
+                                  }}
+                                  aria-label={`Eliminar cierre ${closure.id}`}
+                                  title="Eliminar cierre"
+                                >
+                                  <Trash2 className="h-4 w-4 text-[var(--danger)]" />
                                 </Button>
                               </TableCell>
                             </TableRow>
@@ -567,6 +606,42 @@ export default function CashRegisterPage() {
               </Button>
               <Button type="button" onClick={handleOpenCash} disabled={openCash.isPending}>
                 Abrir caja
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {closureToDeleteId ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,39,39,0.42)] p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-[28px] border border-[var(--border)] bg-[rgba(248,251,248,0.98)] p-6 shadow-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
+              Confirmar eliminación
+            </p>
+            <h3 className="mt-2 text-lg font-semibold text-[var(--foreground)]">
+              ¿Eliminar este cierre?
+            </h3>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              Esta acción no se puede deshacer.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setClosureToDeleteId(null)}
+                disabled={deleteClosure.isPending}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                className="border border-[#d43d33] bg-[#d43d33] text-white hover:bg-[#b9342c]"
+                onClick={() => {
+                  void handleDeleteClosure();
+                }}
+                disabled={deleteClosure.isPending}
+              >
+                {deleteClosure.isPending ? "Eliminando..." : "Eliminar"}
               </Button>
             </div>
           </div>

@@ -20,7 +20,8 @@ export default function PosPage() {
   const createSale = useCreateSale();
   const cashRegisterOverview = useCashRegisterOverview();
   const openCashRegister = useOpenCashRegister();
-  const { cart, addToCart, removeFromCart, updateQuantity, clearCart, cartTotal } = useStore();
+  const { cart, addToCart, removeFromCart, updateQuantity, updatePrice, clearCart, cartTotal } =
+    useStore();
   const openingCashPromiseRef = useRef<Promise<void> | null>(null);
   const previewCleanupRef = useRef<(() => void) | null>(null);
   const receiptIframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -149,6 +150,28 @@ export default function PosPage() {
     updateQuantity(productId, nextQuantity);
   };
 
+  const handleUpdatePrice = (productId: string, nextPriceRaw: string) => {
+    const normalized = nextPriceRaw.replace(/\s+/g, "").replace(/,/g, ".").trim();
+    if (!normalized) {
+      updatePrice(productId, 0);
+      return;
+    }
+
+    const parsed =
+      normalized.includes("*")
+        ? normalized
+            .split("*")
+            .map((chunk) => Number.parseFloat(chunk))
+            .reduce((acc, value) => acc * value, 1)
+        : Number.parseFloat(normalized);
+
+    if (!Number.isFinite(parsed)) {
+      return;
+    }
+
+    updatePrice(productId, parsed);
+  };
+
   const handleCheckout = async (payload: {
     invoiceType: InvoiceType;
     paymentMethod: PaymentMethod;
@@ -265,6 +288,7 @@ export default function PosPage() {
           isSubmitting={createSale.isPending}
           onAddProduct={(product) => handleAddProduct(product.id)}
           onUpdateQuantity={handleUpdateQuantity}
+          onUpdatePrice={handleUpdatePrice}
           onRemove={removeFromCart}
           onClearCart={clearCart}
           onCheckout={handleCheckout}

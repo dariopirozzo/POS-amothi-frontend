@@ -48,3 +48,9 @@ export function getCashRegisterClosures(limit = 100) {
 export function getCashRegisterClosureDetail(id: string) {
   return apiRequest<CashRegisterClosure>(`/cash-register/closures/${id}`);
 }
+
+export function deleteCashRegisterClosure(id: string) {
+  return apiRequest<void>(`/cash-register/closures/${id}`, {
+    method: "DELETE",
+  });
+}

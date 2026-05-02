@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -18,7 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useRetrySaleBilling, useSaleDetail, useSales } from "@/lib/hooks/use-sales";
+import { useDeleteSale, useRetrySaleBilling, useSaleDetail, useSales } from "@/lib/hooks/use-sales";
 import { getSalesInsightsByRange } from "@/lib/api/analytics";
 import {
   createSaleReceiptPreview,
@@ -56,10 +57,12 @@ const BILLING_BADGES = {
 export default function PurchasesPage() {
   const { data: sales, isLoading, isError } = useSales();
   const retryBilling = useRetrySaleBilling();
+  const deleteSale = useDeleteSale();
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const [fromDate, setFromDate] = useState(() => toDateInputValue(new Date()));
   const [toDate, setToDate] = useState(() => toDateInputValue(new Date()));
   const [isFilterActive, setIsFilterActive] = useState(false);
+  const [saleToDeleteId, setSaleToDeleteId] = useState<string | null>(null);
   const [salePreview, setSalePreview] = useState<{ url: string; fileName: string } | null>(null);
   const salePreviewCleanupRef = useRef<(() => void) | null>(null);
   const salePreviewIframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -119,6 +122,24 @@ export default function PurchasesPage() {
       toast.warning(sale.billingError ?? "La venta sigue pendiente de facturación.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "No se pudo reintentar la facturación.";
+      toast.error(message);
+    }
+  };
+
+  const handleDeleteSale = async () => {
+    if (!saleToDeleteId) {
+      return;
+    }
+
+    try {
+      await deleteSale.mutateAsync(saleToDeleteId);
+      if (selectedSaleId === saleToDeleteId) {
+        closeSaleDetail();
+      }
+      setSaleToDeleteId(null);
+      toast.success("Venta eliminada.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo eliminar la venta.";
       toast.error(message);
     }
   };
@@ -217,6 +238,7 @@ export default function PurchasesPage() {
                       <TableHead>Ítems</TableHead>
                       <TableHead>Usuario</TableHead>
                       <TableHead>Facturación</TableHead>
+                      <TableHead className="text-right">Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -281,6 +303,22 @@ export default function PurchasesPage() {
                             ) : null}
                           </div>
                         </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-9 w-9"
+                            disabled={deleteSale.isPending && deleteSale.variables === sale.id}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSaleToDeleteId(sale.id);
+                            }}
+                            aria-label={`Eliminar venta ${sale.id}`}
+                            title="Eliminar venta"
+                          >
+                            <Trash2 className="h-4 w-4 text-[var(--danger)]" />
+                          </Button>
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -302,6 +340,42 @@ export default function PurchasesPage() {
           </CardContent>
         </Card>
       </div>
+
+      {saleToDeleteId ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(28,39,39,0.42)] p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-[28px] border border-[var(--border)] bg-[rgba(248,251,248,0.98)] p-6 shadow-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
+              Confirmar eliminación
+            </p>
+            <h3 className="mt-2 text-lg font-semibold text-[var(--foreground)]">
+              ¿Eliminar esta venta?
+            </h3>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              Esta acción no se puede deshacer.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSaleToDeleteId(null)}
+                disabled={deleteSale.isPending}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                className="border border-[#d43d33] bg-[#d43d33] text-white hover:bg-[#b9342c]"
+                onClick={() => {
+                  void handleDeleteSale();
+                }}
+                disabled={deleteSale.isPending}
+              >
+                {deleteSale.isPending ? "Eliminando..." : "Eliminar"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {selectedSaleId ? (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(28,39,39,0.32)] p-4 backdrop-blur-sm sm:items-center">
