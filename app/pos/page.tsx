@@ -1,16 +1,18 @@
 "use client";
 
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
 import { ProductSearch } from "@/components/pos/product-search";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, type InvoiceType, type PaymentAllocation, type PaymentMethod } from "@/lib/api";
 import { useCashRegisterOverview, useOpenCashRegister } from "@/lib/hooks/use-cash-register";
-import { deliverSaleReceipt, prepareSaleReceiptPrintWindow } from "@/lib/printing/sale-receipt";
+import { createSaleReceiptPreview, downloadSaleReceiptPdf } from "@/lib/printing/sale-receipt";
 import { useProducts } from "@/lib/hooks/use-products";
 import { useCreateSale } from "@/lib/hooks/use-sales";
+import { getPendingQueuedSalesCount, queueOfflineSale } from "@/lib/offline/sales-queue";
 import { useStore } from "@/store/useStore";
 
 export default function PosPage() {
@@ -20,9 +22,26 @@ export default function PosPage() {
   const openCashRegister = useOpenCashRegister();
   const { cart, addToCart, removeFromCart, updateQuantity, clearCart, cartTotal } = useStore();
   const openingCashPromiseRef = useRef<Promise<void> | null>(null);
+  const previewCleanupRef = useRef<(() => void) | null>(null);
+  const receiptIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<{ url: string; fileName: string } | null>(null);
   const productMap = useMemo(
     () => new Map((products ?? []).map((product) => [product.id, product])),
     [products],
+  );
+
+  const closeReceiptPreview = useCallback(() => {
+    setReceiptPreview(null);
+    previewCleanupRef.current?.();
+    previewCleanupRef.current = null;
+  }, []);
+
+  useEffect(
+    () => () => {
+      previewCleanupRef.current?.();
+      previewCleanupRef.current = null;
+    },
+    [],
   );
 
   const ensureCashRegisterOpen = useCallback(async () => {
@@ -146,45 +165,91 @@ export default function PosPage() {
       return;
     }
 
-    const printWindow = payload.printRequested ? prepareSaleReceiptPrintWindow() : null;
+    const clientReference =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `sale-${Date.now()}`;
+    const salePayload = {
+      clientReference,
+      invoiceType: payload.invoiceType,
+      paymentMethod: payload.paymentMethod,
+      paymentBreakdown: payload.paymentBreakdown,
+      discountPercentage: payload.discountPercentage,
+      printRequested: payload.printRequested,
+      items: cart.map((item) => ({
+        productId: item.product.id,
+        quantity: item.quantity,
+        price: item.price,
+      })),
+    } as const;
+
+    const completeOfflineSale = async (reason: "offline" | "network_error") => {
+      const queued = queueOfflineSale({
+        reason,
+        productsById: productMap,
+        payload: salePayload,
+      });
+
+      try {
+        const preview = await createSaleReceiptPreview(queued.receiptSale);
+        previewCleanupRef.current?.();
+        previewCleanupRef.current = preview.cleanup ?? null;
+        setReceiptPreview({ url: preview.url, fileName: preview.fileName });
+      } catch {
+        await downloadSaleReceiptPdf(queued.receiptSale);
+      }
+
+      clearCart();
+      toast.warning(
+        `Sin internet: venta guardada localmente. Tenés ${getPendingQueuedSalesCount()} venta(s) pendiente(s) para sincronizar.`,
+      );
+    };
+
+    if (!navigator.onLine) {
+      await completeOfflineSale("offline");
+      return;
+    }
 
     try {
       await ensureCashRegisterOpen();
 
       const result = await createSale.mutateAsync({
+        ...salePayload,
         invoiceType: payload.invoiceType,
-        paymentMethod: payload.paymentMethod,
-        paymentBreakdown: payload.paymentBreakdown,
-        discountPercentage: payload.discountPercentage,
-        printRequested: payload.printRequested,
-        items: cart.map((item) => ({
-          productId: item.product.id,
-          quantity: item.quantity,
-          price: item.price,
-        })),
       });
 
-      const delivery = await deliverSaleReceipt(result.sale, { printWindow });
+      try {
+        const preview = await createSaleReceiptPreview(result.sale);
+        previewCleanupRef.current?.();
+        previewCleanupRef.current = preview.cleanup ?? null;
+        setReceiptPreview({ url: preview.url, fileName: preview.fileName });
+      } catch {
+        await downloadSaleReceiptPdf(result.sale);
+      }
+
       clearCart();
 
       if (result.sale.invoiceType === "fiscal_ticket" && result.sale.billingStatus === "pending") {
         toast.warning(
-          `${
-            result.sale.billingError ?? "Falló la conexión con ARCA. La venta quedó pendiente de facturación."
-          } ${delivery.mode === "pdf" ? "Se descargó el PDF del ticket consumidor final." : "Se imprimió el ticket consumidor final."}`,
+          `${result.sale.billingError ?? "Falló la conexión con ARCA. La venta quedó pendiente de facturación."} Se abrió la vista previa del ticket consumidor final.`,
         );
-      } else if (delivery.mode === "pdf") {
-        toast.success("Venta registrada. Se descargó el PDF del ticket.");
       } else {
-        toast.success("Venta registrada. Se abrió la impresión del ticket.");
+        toast.success("Venta registrada. Se abrió la vista previa del ticket.");
       }
     } catch (error) {
-      if (printWindow && !printWindow.closed) {
-        printWindow.close();
+      const isOfflineError =
+        !navigator.onLine ||
+        (error instanceof Error && /timeout/i.test(error.message.toLowerCase())) ||
+        (error instanceof TypeError && /fetch/i.test(error.message)) ||
+        (error instanceof Error && /network|internet|failed to fetch/i.test(error.message.toLowerCase()));
+
+      if (!isOfflineError) {
+        const message = error instanceof Error ? error.message : "No se pudo registrar la venta";
+        toast.error(message);
+        return;
       }
 
-      const message = error instanceof Error ? error.message : "No se pudo registrar la venta";
-      toast.error(message);
+      await completeOfflineSale(navigator.onLine ? "network_error" : "offline");
     }
   };
 
@@ -205,6 +270,53 @@ export default function PosPage() {
           onCheckout={handleCheckout}
         />
       )}
+
+      {receiptPreview ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
+              <p className="text-sm font-semibold text-[var(--foreground)]">Vista previa de ticket</p>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    try {
+                      receiptIframeRef.current?.contentWindow?.focus();
+                      receiptIframeRef.current?.contentWindow?.print();
+                    } catch {
+                      window.open(receiptPreview.url, "_blank", "noopener,noreferrer");
+                    }
+                  }}
+                >
+                  Imprimir
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const link = document.createElement("a");
+                    link.href = receiptPreview.url;
+                    link.download = receiptPreview.fileName;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                  }}
+                >
+                  Descargar
+                </Button>
+                <Button type="button" onClick={closeReceiptPreview}>Cerrar</Button>
+              </div>
+            </div>
+            <iframe
+              ref={receiptIframeRef}
+              title="Vista previa del ticket"
+              src={receiptPreview.url}
+              className="h-full w-full border-0"
+            />
+          </div>
+        </div>
+      ) : null}
     </AppShell>
   );
 }

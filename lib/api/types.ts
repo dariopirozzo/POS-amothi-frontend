@@ -69,6 +69,19 @@ export type AnalyticsResponse = {
   profitMargins: ProductPerformance[];
 };
 
+export type SalesInsightsRange = {
+  from: string;
+  to: string;
+  salesCount: number;
+  totalSales: number;
+  topProduct: {
+    productId: string;
+    name: string;
+    quantitySold: number;
+    totalRevenue: number;
+  } | null;
+};
+
 export type CartItem = {
   product: Product;
   quantity: number;
@@ -88,6 +101,7 @@ export type PaymentAllocation = {
 };
 
 export type CreateSaleInput = {
+  clientReference?: string;
   invoiceType?: InvoiceType;
   paymentMethod: PaymentMethod;
   paymentBreakdown?: PaymentAllocation[];
@@ -188,6 +202,8 @@ export type CashRegisterSession = {
   salesCount: number;
   salesTotal: number;
   paymentTotals: CashPaymentTotals;
+  supplierPaymentTotals: CashPaymentTotals;
+  supplierPayments: SupplierPayment[];
   openedAt: string;
   closedAt: string | null;
   closureTicketPayload: Record<string, unknown> | null;
@@ -203,6 +219,7 @@ export type CashRegisterSessionSummary = {
   salesCount: number;
   salesTotal: number;
   paymentTotals: CashPaymentTotals;
+  supplierPaymentTotals: CashPaymentTotals;
   openingCash: number;
   expectedCash: number;
 };
@@ -212,13 +229,61 @@ export type CashRegisterOverview = {
   currentSessionSummary: CashRegisterSessionSummary;
 };
 
+export type CashRegisterRangeSummary = {
+  from: string;
+  to: string;
+  salesTotal: number;
+  salesCount: number;
+  openingTotal: number;
+  incomeTotal: number;
+  expenseTotal: number;
+  paymentTotals: CashPaymentTotals;
+  supplierPaymentTotals: CashPaymentTotals;
+  cashNet: number;
+  incomes: Array<{
+    id: string;
+    type: "sale" | "opening";
+    title: string;
+    subtitle: string;
+    amount: number;
+    createdAt: string;
+  }>;
+  expenses: Array<{
+    id: string;
+    type: "supplier_payment";
+    title: string;
+    subtitle: string;
+    amount: number;
+    createdAt: string;
+    note: string | null;
+  }>;
+  closures: CashRegisterClosure[];
+};
+
 export type OpenCashRegisterInput = {
   openingCash?: number;
   trigger?: "manual" | "automatic";
 };
 
 export type CloseCashRegisterInput = {
-  actualCash: number;
+  actualCash?: number;
+};
+
+export type SupplierPayment = {
+  id: string;
+  supplierName: string;
+  amount: number;
+  paymentMethod: SinglePaymentMethod;
+  note: string | null;
+  createdAt: string;
+  createdByUserId: string;
+};
+
+export type RegisterSupplierPaymentInput = {
+  supplierName: string;
+  amount: number;
+  paymentMethod: SinglePaymentMethod;
+  note?: string;
 };
 
 export type SettingsProfile = {

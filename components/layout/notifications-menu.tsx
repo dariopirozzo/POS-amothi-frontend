@@ -16,6 +16,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { useRetrySaleBilling } from "@/lib/hooks/use-sales";
+import { useOfflineQueueStatus, useSyncOfflineSales } from "@/lib/hooks/use-offline-sync";
 import { useDismissNotification, useNotifications } from "@/lib/hooks/use-notifications";
 import { cn, formatCurrency } from "@/lib/utils";
 import type {
@@ -307,6 +308,21 @@ export function NotificationsMenu() {
   const { data, isLoading, isError } = useNotifications();
   const dismissNotification = useDismissNotification();
   const retryBilling = useRetrySaleBilling();
+  const offlineQueue = useOfflineQueueStatus();
+  const syncOfflineSales = useSyncOfflineSales();
+  const hasShownOnlineHintRef = useRef(false);
+
+  useEffect(() => {
+    const hasPending = (offlineQueue.data?.pendingCount ?? 0) > 0;
+    const isOnline = offlineQueue.data?.online ?? true;
+
+    if (!hasPending || !isOnline || hasShownOnlineHintRef.current) {
+      return;
+    }
+
+    toast.info("Volvió internet. Tenés ventas offline pendientes para sincronizar.");
+    hasShownOnlineHintRef.current = true;
+  }, [offlineQueue.data?.online, offlineQueue.data?.pendingCount]);
 
   useEffect(() => {
     if (!open) {
@@ -398,6 +414,27 @@ export function NotificationsMenu() {
     }
   };
 
+  const handleSyncOfflineSales = async () => {
+    try {
+      const result = await syncOfflineSales.mutateAsync();
+
+      if (result.pushed > 0 && result.failed === 0) {
+        toast.success(`Sincronización completa: ${result.pushed} venta(s) enviada(s).`);
+        return;
+      }
+
+      if (result.pushed > 0) {
+        toast.warning(`Se enviaron ${result.pushed} venta(s), pero ${result.failed} siguen pendientes.`);
+        return;
+      }
+
+      toast.error("No se pudo sincronizar ninguna venta pendiente.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Error al sincronizar ventas offline.";
+      toast.error(message);
+    }
+  };
+
   return (
     <div ref={containerRef} className="relative">
       <Button
@@ -445,6 +482,28 @@ export function NotificationsMenu() {
             {pendingBilling > 0 ? (
               <div className="rounded-[24px] border border-[rgba(255,179,0,0.24)] bg-[rgba(255,179,0,0.12)] px-4 py-3 text-sm text-[#8A5A00]">
                 Tenés {sectionCountLabel(pendingBilling, "ticket sin facturar", "tickets sin facturar")} pendientes de emisión.
+              </div>
+            ) : null}
+
+            {(offlineQueue.data?.pendingCount ?? 0) > 0 ? (
+              <div className="rounded-[24px] border border-[rgba(255,179,0,0.24)] bg-[rgba(255,179,0,0.12)] px-4 py-3 text-sm text-[#8A5A00]">
+                <p>
+                  Tenés {offlineQueue.data?.pendingCount} venta(s) guardada(s) localmente pendiente(s) de persistir en base de datos.
+                </p>
+                <div className="mt-3">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={syncOfflineSales.isPending || !(offlineQueue.data?.online ?? true)}
+                    onClick={handleSyncOfflineSales}
+                  >
+                    {syncOfflineSales.isPending
+                      ? "Sincronizando..."
+                      : (offlineQueue.data?.online ?? true)
+                        ? "Pushear a base de datos"
+                        : "Sin internet"}
+                  </Button>
+                </div>
               </div>
             ) : null}
 

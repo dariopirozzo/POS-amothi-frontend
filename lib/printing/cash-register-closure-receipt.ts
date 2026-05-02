@@ -80,6 +80,11 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
       detailRow(PAYMENT_LABELS[method as keyof typeof PAYMENT_LABELS], formatTicketAmount(Number(amount))),
     )
     .join("");
+  const expenseRows = Object.entries(closure.supplierPaymentTotals ?? {})
+    .map(([method, amount]) =>
+      detailRow(PAYMENT_LABELS[method as keyof typeof PAYMENT_LABELS], formatTicketAmount(Number(amount))),
+    )
+    .join("");
 
   return `<!doctype html>
 <html lang="es">
@@ -186,8 +191,8 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
       <div class="separator"></div>
 
       ${detailRow("TRANSACCIONES", String(closure.salesCount))}
-      ${detailRow("TOTAL VENDIDO", formatTicketAmount(closure.salesTotal))}
-      ${detailRow("FONDO INICIAL", formatTicketAmount(closure.openingCash))}
+      ${detailRow("VENTAS", formatTicketAmount(closure.salesTotal))}
+      ${detailRow("CAJA INICIAL", formatTicketAmount(closure.openingCash))}
 
       <div class="separator"></div>
 
@@ -195,9 +200,12 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
       ${paymentRows}
 
       <div class="separator"></div>
+      <div class="section-title">EGRESOS PROVEEDORES</div>
+      ${expenseRows}
 
-      ${detailRow("CAJA ESPERADA", formatTicketAmount(closure.expectedCash))}
-      ${detailRow("CAJA REAL", formatTicketAmount(closure.actualCash ?? 0))}
+      <div class="separator"></div>
+      ${detailRow("TOTAL DE CAJA", formatTicketAmount(closure.expectedCash))}
+      ${detailRow("CAJA AL CIERRE", formatTicketAmount(closure.actualCash ?? 0))}
       <div class="row total-row">
         <span class="label">DIFERENCIA</span>
         <span class="value">${escapeHtml(formatTicketAmount(closure.difference ?? 0))}</span>
@@ -255,8 +263,8 @@ export function downloadCashRegisterClosureReceiptPdf(closure: CashRegisterClosu
   separator();
 
   twoCol("TRANSACCIONES", String(closure.salesCount));
-  twoCol("TOTAL VENDIDO", formatTicketAmount(closure.salesTotal));
-  twoCol("FONDO INICIAL", formatTicketAmount(closure.openingCash));
+  twoCol("VENTAS", formatTicketAmount(closure.salesTotal));
+  twoCol("CAJA INICIAL", formatTicketAmount(closure.openingCash));
 
   separator();
   centerLine("MEDIOS DE PAGO", 8, true);
@@ -266,8 +274,14 @@ export function downloadCashRegisterClosureReceiptPdf(closure: CashRegisterClosu
   });
 
   separator();
-  twoCol("CAJA ESPERADA", formatTicketAmount(closure.expectedCash));
-  twoCol("CAJA REAL", formatTicketAmount(closure.actualCash ?? 0));
+  centerLine("EGRESOS PROVEEDORES", 8, true);
+  Object.entries(closure.supplierPaymentTotals ?? {}).forEach(([method, amount]) => {
+    twoCol(PAYMENT_LABELS[method as keyof typeof PAYMENT_LABELS], formatTicketAmount(Number(amount)));
+  });
+
+  separator();
+  twoCol("TOTAL DE CAJA", formatTicketAmount(closure.expectedCash));
+  twoCol("CAJA AL CIERRE", formatTicketAmount(closure.actualCash ?? 0));
   twoCol("DIFERENCIA", formatTicketAmount(closure.difference ?? 0), 9, true);
 
   doc.save(`cierre-caja-${formatSessionCode(closure.id)}.pdf`);

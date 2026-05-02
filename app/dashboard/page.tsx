@@ -33,7 +33,7 @@ export default function DashboardPage() {
 
       {!isLoading && data ? (
         <div className="space-y-4">
-          <Card className="overflow-hidden">
+          <Card className="overflow-hidden bg-white/95">
             <CardHeader className="relative pb-4">
               <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,#00BFA5_0%,#FFB300_100%)]" />
               <CardDescription>Hoy</CardDescription>
@@ -45,7 +45,7 @@ export default function DashboardPage() {
               </p>
             </CardHeader>
             <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              <div className="rounded-[24px] border border-[var(--border)] bg-white/82 p-4">
+              <div className="rounded-[24px] border border-[var(--border)] bg-white/95 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
                   Ventas del mes
                 </p>
@@ -53,7 +53,7 @@ export default function DashboardPage() {
                   {formatCurrency(data.metrics.monthSales)}
                 </p>
               </div>
-              <div className="rounded-[24px] border border-[var(--border)] bg-white/82 p-4">
+              <div className="rounded-[24px] border border-[var(--border)] bg-white/95 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
                   Stock bajo
                 </p>
@@ -61,7 +61,7 @@ export default function DashboardPage() {
                   {data.metrics.lowStockProducts}
                 </p>
               </div>
-              <div className="rounded-[24px] border border-[var(--border)] bg-white/82 p-4 sm:col-span-2 xl:col-span-1">
+              <div className="rounded-[24px] border border-[var(--border)] bg-white/95 p-4 sm:col-span-2 xl:col-span-1">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
                   Producto más vendido
                 </p>
@@ -69,7 +69,7 @@ export default function DashboardPage() {
                   {data.metrics.topSellingProduct}
                 </p>
               </div>
-              <div className="rounded-[24px] border border-[var(--border)] bg-white/82 p-4">
+              <div className="rounded-[24px] border border-[var(--border)] bg-white/95 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
                   Periodo de caja
                 </p>
@@ -77,7 +77,7 @@ export default function DashboardPage() {
                   {formatCurrency(data.metrics.cashPeriodSales)}
                 </p>
               </div>
-              <div className="rounded-[24px] border border-[var(--border)] bg-white/82 p-4">
+              <div className="rounded-[24px] border border-[var(--border)] bg-white/95 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
                   Productos vendidos hoy
                 </p>
@@ -85,19 +85,19 @@ export default function DashboardPage() {
                   {quantityFormatter.format(data.metrics.productsSoldToday)}
                 </p>
               </div>
-              <div className="rounded-[24px] border border-[var(--border)] bg-white/82 p-4">
+              <div className="rounded-[24px] border border-[var(--border)] bg-white/95 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-                  Ticket promedio
+                  Cantidad de ventas hoy
                 </p>
-                <p className="mt-3 text-2xl font-semibold text-[#7A5200]">
-                  {formatCurrency(data.metrics.averageTicket)}
+                <p className="mt-3 text-2xl font-semibold text-[var(--foreground)]">
+                  {quantityFormatter.format(data.metrics.salesCountToday)}
                 </p>
               </div>
             </CardContent>
           </Card>
 
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
-            <Card>
+            <Card className="bg-white/95">
               <CardHeader>
                 <CardDescription>Tendencia</CardDescription>
                 <CardTitle>Ventas por día</CardTitle>
@@ -112,7 +112,7 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className="bg-white/95">
               <CardHeader>
                 <CardDescription>Destacados</CardDescription>
                 <CardTitle>Productos más vendidos</CardTitle>
@@ -131,7 +131,7 @@ export default function DashboardPage() {
       ) : null}
 
       {isError && !data ? (
-        <Card>
+        <Card className="bg-white/95">
           <CardContent className="p-6 text-sm text-[var(--danger)]">
             No se pudieron cargar los datos del panel desde la API.
           </CardContent>

@@ -1,6 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CalendarDays,
+  Clock3,
+  Plus,
+  RotateCcw,
+  Wallet,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
@@ -8,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -18,436 +26,704 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  useCashRegisterClosureDetail,
   useCashRegisterClosures,
+  useCashRegisterClosureDetail,
   useCashRegisterOverview,
+  useCashRegisterSummaryByRange,
   useCloseCashRegister,
   useOpenCashRegister,
+  useRegisterSupplierPayment,
 } from "@/lib/hooks/use-cash-register";
-import { deliverCashRegisterClosureReceipt } from "@/lib/printing/cash-register-closure-receipt";
+import { useSaleDetail } from "@/lib/hooks/use-sales";
+import { ApiError } from "@/lib/api/client";
+import {
+  buildCashRegisterClosureReceiptHtml,
+  downloadCashRegisterClosureReceiptPdf,
+} from "@/lib/printing/cash-register-closure-receipt";
+import { createSaleReceiptPreview, downloadSaleReceiptPdf } from "@/lib/printing/sale-receipt";
 import { formatCurrency } from "@/lib/utils";
 
 const PAYMENT_LABELS = {
   cash: "Efectivo",
   transfer: "Transferencia",
-  credit_card: "Tarjeta de crédito",
-  debit_card: "Tarjeta de débito",
+  credit_card: "Tarjeta",
+  debit_card: "Débito",
 } as const;
 
+function toDateInputValue(date: Date) {
+  const tzOffsetMs = date.getTimezoneOffset() * 60 * 1000;
+  return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 10);
+}
+
 function formatDateTime(value: string | null) {
-  if (!value) {
-    return "-";
-  }
+  if (!value) return "-";
 
   return new Intl.DateTimeFormat("es-AR", {
-    dateStyle: "short",
-    timeStyle: "short",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
   }).format(new Date(value));
 }
 
+function formatApiError(error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    return `${error.message} (HTTP ${error.status})`;
+  }
+
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+
+  return fallback;
+}
+
 export default function CashRegisterPage() {
-  const { data, isLoading, isError } = useCashRegisterOverview();
-  const { data: closures, isLoading: isLoadingClosures } = useCashRegisterClosures();
-  const openCash = useOpenCashRegister();
+  const { data, isLoading, isError, error: overviewError } = useCashRegisterOverview();
+  const { data: allClosures } = useCashRegisterClosures();
   const closeCash = useCloseCashRegister();
+  const openCash = useOpenCashRegister();
+  const registerSupplierPayment = useRegisterSupplierPayment();
+
   const [openingCash, setOpeningCash] = useState("0");
-  const [actualCash, setActualCash] = useState("0");
+  const [rangeFrom, setRangeFrom] = useState(() => toDateInputValue(new Date()));
+  const [rangeTo, setRangeTo] = useState(() => toDateInputValue(new Date()));
+  const [isFiltered, setIsFiltered] = useState(false);
+
+  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
+  const [isOpenCashModalOpen, setIsOpenCashModalOpen] = useState(false);
+  const [supplierName, setSupplierName] = useState("");
+  const [supplierAmount, setSupplierAmount] = useState("0");
+  const [supplierMethod, setSupplierMethod] = useState<keyof typeof PAYMENT_LABELS>("cash");
+
+  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const [selectedClosureId, setSelectedClosureId] = useState<string | null>(null);
-  const [isPrintingClosure, setIsPrintingClosure] = useState(false);
+  const [receiptPreview, setReceiptPreview] = useState<{ url: string; fileName: string } | null>(null);
+  const previewCleanupRef = useRef<(() => void) | null>(null);
+  const receiptIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const closureIframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const saleDetail = useSaleDetail(selectedSaleId);
   const closureDetail = useCashRegisterClosureDetail(selectedClosureId);
 
-  const paymentRows = useMemo(
-    () =>
-      data?.currentSessionSummary
-        ? Object.entries(data.currentSessionSummary.paymentTotals).map(([method, amount]) => ({
-            method,
-            amount,
-          }))
-        : [],
-    [data],
+  const shouldQueryRange = Boolean(rangeFrom && rangeTo) && (isFiltered || Boolean(data?.currentSession));
+  const rangeSummary = useCashRegisterSummaryByRange(rangeFrom, rangeTo, shouldQueryRange);
+
+  const showData = isFiltered || Boolean(data?.currentSession);
+
+  const closuresForView = useMemo(() => {
+    if (isFiltered) {
+      return rangeSummary.data?.closures ?? [];
+    }
+
+    return allClosures ?? [];
+  }, [allClosures, isFiltered, rangeSummary.data?.closures]);
+
+  const soldTotal = showData ? (rangeSummary.data?.salesTotal ?? 0) : 0;
+  const openingTotal = showData ? (rangeSummary.data?.openingTotal ?? 0) : 0;
+  const expenseTotal = showData ? (rangeSummary.data?.expenseTotal ?? 0) : 0;
+  const cashTotal = soldTotal + openingTotal - expenseTotal;
+
+  const closurePreviewUrl = useMemo(() => {
+    if (!closureDetail.data) {
+      return null;
+    }
+
+    const html = buildCashRegisterClosureReceiptHtml(closureDetail.data);
+    const blob = new Blob([html], { type: "text/html" });
+    return URL.createObjectURL(blob);
+  }, [closureDetail.data]);
+
+  useEffect(
+    () => () => {
+      previewCleanupRef.current?.();
+      previewCleanupRef.current = null;
+    },
+    [],
   );
 
-  const handleOpen = async () => {
+  useEffect(() => {
+    if (!saleDetail.data) {
+      return;
+    }
+
+    let cancelled = false;
+
+    createSaleReceiptPreview(saleDetail.data)
+      .then((preview) => {
+        if (cancelled) {
+          preview.cleanup?.();
+          return;
+        }
+        previewCleanupRef.current?.();
+        previewCleanupRef.current = preview.cleanup ?? null;
+        setReceiptPreview({ url: preview.url, fileName: preview.fileName });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setReceiptPreview(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [saleDetail.data]);
+
+  useEffect(() => {
+    return () => {
+      if (closurePreviewUrl) {
+        URL.revokeObjectURL(closurePreviewUrl);
+      }
+    };
+  }, [closurePreviewUrl]);
+
+  const handleOpenCash = async () => {
     try {
       await openCash.mutateAsync({ openingCash: Number(openingCash || 0) });
       setOpeningCash("0");
+      setIsOpenCashModalOpen(false);
+      setIsFiltered(false);
+      setRangeFrom(toDateInputValue(new Date()));
+      setRangeTo(toDateInputValue(new Date()));
       toast.success("Caja abierta");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "No se pudo abrir la caja";
-      toast.error(message);
+      toast.error(formatApiError(error, "No se pudo abrir la caja"));
     }
   };
 
-  const handleClose = async () => {
+  const handleCloseCash = async () => {
     if (!data?.currentSession) {
-      toast.error("No hay una sesión de caja abierta");
+      toast.error("No hay una caja abierta");
       return;
     }
 
     try {
-      const closed = await closeCash.mutateAsync({
+      await closeCash.mutateAsync({
         sessionId: data.currentSession.id,
-        payload: { actualCash: Number(actualCash || 0) },
+        payload: {},
       });
-      setActualCash("0");
-      setSelectedClosureId(closed.id);
-      toast.success("Caja cerrada y ticket preparado");
+      setIsFiltered(false);
+      setRangeFrom(toDateInputValue(new Date()));
+      setRangeTo(toDateInputValue(new Date()));
+      toast.success("Caja cerrada");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "No se pudo cerrar la caja";
-      toast.error(message);
+      toast.error(formatApiError(error, "No se pudo cerrar la caja"));
     }
   };
 
-  const handlePrintClosure = async () => {
-    if (!closureDetail.data) {
-      toast.error("Todavía no se pudo cargar el cierre para imprimir.");
+  const handleRegisterExpense = async () => {
+    if (!data?.currentSession) {
+      toast.error("No hay una caja abierta");
+      return;
+    }
+
+    if (!supplierName.trim()) {
+      toast.error("Ingresá el proveedor");
       return;
     }
 
     try {
-      setIsPrintingClosure(true);
-      const result = await deliverCashRegisterClosureReceipt(closureDetail.data);
-
-      if (result.mode === "pdf") {
-        toast.success("No se pudo abrir la impresión directa. Se descargó el cierre en PDF.");
-        return;
-      }
-
-      toast.success("Se abrió el ticket de cierre para imprimir.");
+      await registerSupplierPayment.mutateAsync({
+        sessionId: data.currentSession.id,
+        payload: {
+          supplierName: supplierName.trim(),
+          amount: Number(supplierAmount || 0),
+          paymentMethod: supplierMethod,
+        },
+      });
+      setSupplierName("");
+      setSupplierAmount("0");
+      setSupplierMethod("cash");
+      setIsExpenseModalOpen(false);
+      toast.success("Egreso registrado");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "No se pudo preparar el cierre para imprimir.";
-      toast.error(message);
-    } finally {
-      setIsPrintingClosure(false);
+      toast.error(formatApiError(error, "No se pudo registrar el egreso"));
     }
   };
+
+  const resetDefaultView = () => {
+    const today = toDateInputValue(new Date());
+    setRangeFrom(today);
+    setRangeTo(today);
+    setIsFiltered(false);
+  };
+
+  const handleApplyFilter = () => {
+    if (!rangeFrom || !rangeTo) {
+      toast.error("Completá ambas fechas");
+      return;
+    }
+
+    if (rangeFrom > rangeTo) {
+      toast.error("La fecha desde no puede ser mayor a la fecha hasta");
+      return;
+    }
+
+    setIsFiltered(true);
+  };
+
+  const closeSaleDetail = () => {
+    setSelectedSaleId(null);
+    setReceiptPreview(null);
+    previewCleanupRef.current?.();
+    previewCleanupRef.current = null;
+  };
+
+  const closeClosureDetail = () => {
+    setSelectedClosureId(null);
+  };
+
+  const salePreviewSrc = saleDetail.data?.fiscalInvoice?.pdfUrl || receiptPreview?.url || null;
 
   return (
-    <AppShell title="Caja" subtitle="Abrí, conciliá y cerrá el día con cierres imprimibles">
-      <div className="space-y-4">
-        {isLoading ? (
-          <>
-            <Skeleton className="h-64" />
+    <AppShell title="Gestión de Caja" subtitle="Visualizá ingresos, egresos e historial según el período seleccionado.">
+      {isLoading ? (
+        <div className="space-y-4">
+          <Skeleton className="h-24" />
+          <div className="grid gap-4 md:grid-cols-3">
+            <Skeleton className="h-28" />
+            <Skeleton className="h-28" />
+            <Skeleton className="h-28" />
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
             <Skeleton className="h-80" />
-          </>
-        ) : (
-          <>
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle>Sesión actual</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {data?.currentSession ? (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="rounded-[22px] border border-[var(--border)] bg-white/82 p-4">
-                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-                          Total vendido
-                        </p>
-                        <p className="mt-3 text-2xl font-semibold text-[var(--foreground)]">
-                          {formatCurrency(data.currentSession.salesTotal)}
-                        </p>
-                      </div>
-                      <div className="rounded-[22px] border border-[var(--border)] bg-white/82 p-4">
-                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-                          Caja esperada
-                        </p>
-                        <p className="mt-3 text-2xl font-semibold text-[var(--foreground)]">
-                          {formatCurrency(data.currentSession.expectedCash)}
-                        </p>
-                      </div>
-                      <div className="rounded-[22px] border border-[var(--border)] bg-white/82 p-4">
-                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-                          Fondo inicial
-                        </p>
-                        <p className="mt-3 text-2xl font-semibold text-[var(--foreground)]">
-                          {formatCurrency(data.currentSession.openingCash)}
-                        </p>
-                      </div>
-                      <div className="rounded-[22px] border border-[var(--border)] bg-white/82 p-4">
-                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-                          Iniciada a las
-                        </p>
-                        <p className="mt-3 text-base font-semibold text-[var(--foreground)]">
-                          {formatDateTime(data.currentSession.openedAt)}
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="rounded-[22px] border border-dashed border-[var(--border)] bg-white/72 p-6 text-sm text-[var(--muted)]">
-                      La caja se encuentra cerrada en este momento.
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+            <Skeleton className="h-80" />
+          </div>
+          <Skeleton className="h-96" />
+        </div>
+      ) : null}
 
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle>Resumen de la sesión</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-[22px] border border-[var(--border)] bg-white/82 p-4">
-                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-                        Ventas de la sesión
-                      </p>
-                      <p className="mt-3 text-2xl font-semibold text-[var(--foreground)]">
-                        {formatCurrency(data?.currentSessionSummary.salesTotal ?? 0)}
-                      </p>
-                    </div>
-                    <div className="rounded-[22px] border border-[var(--border)] bg-white/82 p-4">
-                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-                        Transacciones
-                      </p>
-                      <p className="mt-3 text-2xl font-semibold text-[var(--foreground)]">
-                        {data?.currentSessionSummary.salesCount ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-[22px] border border-[var(--border)] bg-white/82 p-4">
-                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-                        Balance de caja
-                      </p>
-                      <p className="mt-3 text-2xl font-semibold text-[var(--foreground)]">
-                        {formatCurrency(data?.currentSessionSummary.expectedCash ?? 0)}
-                      </p>
-                    </div>
-                    <div className="rounded-[22px] border border-[var(--border)] bg-white/82 p-4">
-                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-                        Fondo inicial
-                      </p>
-                      <p className="mt-3 text-2xl font-semibold text-[var(--foreground)]">
-                        {formatCurrency(data?.currentSessionSummary.openingCash ?? 0)}
-                      </p>
-                    </div>
+      {!isLoading ? (
+        <div className="space-y-5">
+          <Card className="border-[var(--border)] bg-white/95">
+            <CardContent className="p-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[rgba(0,191,165,0.12)] text-[var(--primary-strong)]">
+                    <Wallet className="h-5 w-5" />
                   </div>
+                </div>
 
-                  <p className="text-sm text-[var(--muted)]">
-                    Estas métricas se acumulan solo mientras la caja está abierta y se reinician al
-                    cerrar la sesión.
-                  </p>
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                  <CalendarDays className="h-4 w-4 text-[var(--muted)]" />
+                  <Input
+                    type="date"
+                    value={rangeFrom}
+                    onChange={(e) => setRangeFrom(e.target.value)}
+                    className="h-9 min-w-[130px] border-0 bg-transparent p-0"
+                  />
+                  <span className="text-xs text-[var(--muted)]">a</span>
+                  <Input
+                    type="date"
+                    value={rangeTo}
+                    onChange={(e) => setRangeTo(e.target.value)}
+                    className="h-9 min-w-[130px] border-0 bg-transparent p-0"
+                  />
+                </div>
 
-                  <div className="rounded-[22px] border border-[var(--border)] bg-[var(--background)] p-4">
-                    <p className="text-sm font-semibold text-[var(--foreground)]">Totales por medio de pago</p>
-                    <div className="mt-3 space-y-2 text-sm">
-                      {paymentRows.map((entry) => (
-                        <div key={entry.method} className="flex items-center justify-between">
-                          <span className="text-[var(--muted)]">{PAYMENT_LABELS[entry.method as keyof typeof PAYMENT_LABELS]}</span>
-                          <span>{formatCurrency(Number(entry.amount))}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+                <Button variant="outline" className="h-11 px-5" onClick={handleApplyFilter}>
+                  Filtrar
+                </Button>
 
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle>{data?.currentSession ? "Cerrar sesión actual" : "Abrir caja"}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {data?.currentSession ? (
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <div className="flex-1 space-y-2">
-                      <label htmlFor="actual-cash" className="text-sm font-medium text-[var(--foreground)]">
-                        Efectivo contado
-                      </label>
-                      <Input
-                        id="actual-cash"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={actualCash}
-                        onChange={(event) => setActualCash(event.target.value)}
-                      />
-                    </div>
-                    <Button onClick={handleClose} disabled={closeCash.isPending}>
-                      {closeCash.isPending ? "Cerrando..." : "Cerrar caja"}
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <div className="flex-1 space-y-2">
-                      <label htmlFor="opening-cash" className="text-sm font-medium text-[var(--foreground)]">
-                        Fondo inicial
-                      </label>
-                      <Input
-                        id="opening-cash"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={openingCash}
-                        onChange={(event) => setOpeningCash(event.target.value)}
-                      />
-                    </div>
-                    <Button onClick={handleOpen} disabled={openCash.isPending}>
-                      {openCash.isPending ? "Abriendo..." : "Abrir caja"}
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                <Button variant="outline" className="h-11 px-5" onClick={resetDefaultView}>
+                  <RotateCcw className="mr-2 h-4 w-4" />Limpiar filtro
+                </Button>
 
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle>Cierres</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {isLoadingClosures ? <Skeleton className="h-[320px]" /> : null}
-
-                {!isLoadingClosures && closures?.length ? (
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Sesión</TableHead>
-                          <TableHead>Abierta</TableHead>
-                          <TableHead>Cerrada</TableHead>
-                          <TableHead>Total vendido</TableHead>
-                          <TableHead>Caja esperada</TableHead>
-                          <TableHead>Diferencia</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {closures.map((closure) => (
-                          <TableRow
-                            key={closure.id}
-                            className="cursor-pointer"
-                            onClick={() => setSelectedClosureId(closure.id)}
-                          >
-                            <TableCell>
-                              <Badge variant="outline">#{closure.id.slice(0, 8)}</Badge>
-                            </TableCell>
-                            <TableCell>{formatDateTime(closure.openedAt)}</TableCell>
-                            <TableCell>{formatDateTime(closure.closedAt)}</TableCell>
-                            <TableCell>{formatCurrency(closure.salesTotal)}</TableCell>
-                            <TableCell>{formatCurrency(closure.expectedCash)}</TableCell>
-                            <TableCell>
-                              <Badge variant={(closure.difference ?? 0) >= 0 ? "success" : "destructive"}>
-                                {formatCurrency(closure.difference ?? 0)}
-                              </Badge>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                ) : null}
-
-                {!isLoadingClosures && !closures?.length ? (
-                  <div className="rounded-[22px] border border-dashed border-[var(--border)] bg-white/72 p-6 text-sm text-[var(--muted)]">
-                    Todavía no hay cierres de caja.
-                  </div>
-                ) : null}
-              </CardContent>
-            </Card>
-
-            {isError ? (
-              <Card>
-                <CardContent className="p-4 text-sm text-[var(--danger)]">
-                  No se pudieron cargar los datos de caja.
-                </CardContent>
-              </Card>
-            ) : null}
-          </>
-        )}
-      </div>
-
-      {selectedClosureId ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(28,39,39,0.32)] p-4 backdrop-blur-sm sm:items-center">
-          <div className="max-h-[calc(100vh-2rem)] w-full max-w-3xl overflow-y-auto rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.96)] p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
-                  Detalle del cierre
-                </p>
-                <h3 className="mt-2 text-2xl font-semibold text-[var(--foreground)]">
-                  {selectedClosureId}
-                </h3>
+                <div className="ml-auto flex items-center gap-2">
+                  <Button
+                    className="h-11 px-6"
+                    onClick={data?.currentSession ? handleCloseCash : () => setIsOpenCashModalOpen(true)}
+                    disabled={data?.currentSession ? closeCash.isPending : openCash.isPending}
+                  >
+                    {data?.currentSession ? "Cerrar Caja" : "Abrir Caja"}
+                  </Button>
+                  <Button
+                    className="h-11 border border-[#d43d33] bg-[#d43d33] px-5 text-white hover:bg-[#b9342c]"
+                    onClick={() => {
+                      if (!data?.currentSession) {
+                        toast.error("No hay una caja abierta");
+                        return;
+                      }
+                      setIsExpenseModalOpen(true);
+                    }}
+                  >
+                    <Plus className="mr-2 h-4 w-4" />Registrar Gasto
+                  </Button>
+                </div>
               </div>
-              <Button variant="outline" onClick={() => setSelectedClosureId(null)}>
-                Cerrar
-              </Button>
-            </div>
+            </CardContent>
+          </Card>
 
-            {closureDetail.isLoading ? <Skeleton className="mt-6 h-[320px]" /> : null}
-
-            {closureDetail.data ? (
-              <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle>Resumen</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--muted)]">Abierta</span>
-                      <span>{formatDateTime(closureDetail.data.openedAt)}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--muted)]">Cerrada</span>
-                      <span>{formatDateTime(closureDetail.data.closedAt)}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--muted)]">Abierta por</span>
-                      <span>{closureDetail.data.openedBy?.name || "-"}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--muted)]">Cerrada por</span>
-                      <span>{closureDetail.data.closedBy?.name || "-"}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--muted)]">Total vendido</span>
-                      <span>{formatCurrency(closureDetail.data.salesTotal)}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--muted)]">Caja esperada</span>
-                      <span>{formatCurrency(closureDetail.data.expectedCash)}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--muted)]">Caja real</span>
-                      <span>{formatCurrency(closureDetail.data.actualCash ?? 0)}</span>
-                    </div>
-                    <div className="flex items-center justify-between font-semibold text-[var(--foreground)]">
-                      <span>Diferencia</span>
-                      <span>{formatCurrency(closureDetail.data.difference ?? 0)}</span>
+          <>
+              <div className="flex flex-wrap gap-4">
+                <Card className="min-w-[260px] flex-[2_1_420px] rounded-3xl border-[var(--border)] bg-white/95">
+                  <CardContent className="p-6">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Total vendido</p>
+                      <p className="mt-2 text-4xl font-semibold text-[var(--foreground)]">{formatCurrency(soldTotal)}</p>
                     </div>
                   </CardContent>
                 </Card>
 
-                <div className="space-y-4">
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle>Totales por medio de pago</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-2 text-sm">
-                      {Object.entries(closureDetail.data.paymentTotals).map(([method, amount]) => (
-                        <div key={method} className="flex items-center justify-between">
-                          <span className="text-[var(--muted)]">{PAYMENT_LABELS[method as keyof typeof PAYMENT_LABELS]}</span>
-                          <span>{formatCurrency(Number(amount))}</span>
-                        </div>
-                      ))}
-                    </CardContent>
-                  </Card>
+                <Card className="min-w-[220px] flex-1 rounded-3xl border-[var(--border)] bg-white/95">
+                  <CardContent className="p-6">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Caja inicial</p>
+                      <p className="mt-2 text-3xl font-semibold text-[var(--primary-strong)]">+{formatCurrency(openingTotal)}</p>
+                    </div>
+                  </CardContent>
+                </Card>
 
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle>Payload imprimible</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <pre className="max-h-64 overflow-auto rounded-[20px] border border-[var(--border)] bg-[var(--background)] p-3 text-xs text-[var(--secondary)]">
-                        {JSON.stringify(closureDetail.data.closureTicketPayload, null, 2)}
-                      </pre>
-                      <Button
-                        className="w-full"
-                        onClick={() => void handlePrintClosure()}
-                        disabled={isPrintingClosure}
-                      >
-                        {isPrintingClosure ? "Preparando..." : "Imprimir cierre"}
-                      </Button>
-                    </CardContent>
-                  </Card>
+                <Card className="min-w-[220px] flex-1 rounded-3xl border-[var(--border)] bg-white/95">
+                  <CardContent className="p-6">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Egresos</p>
+                      <p className="mt-2 text-3xl font-semibold text-[var(--danger)]">-{formatCurrency(expenseTotal)}</p>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="min-w-[220px] flex-1 rounded-3xl border-[var(--border)] bg-white/95">
+                  <CardContent className="p-6">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Caja total</p>
+                      <p className="mt-2 text-3xl font-semibold text-[var(--foreground)]">{formatCurrency(cashTotal)}</p>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="min-w-[220px] flex-1 rounded-3xl border-[var(--border)] bg-white/95">
+                  <CardContent className="p-6">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Cantidad de ventas</p>
+                      <p className="mt-2 text-3xl font-semibold text-[var(--foreground)]">{showData ? (rangeSummary.data?.salesCount ?? 0) : 0}</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div>
+                <div className="grid gap-4 lg:grid-cols-2">
+                <Card className="rounded-[2.25rem] border-[var(--border)] bg-white/95">
+                  <CardHeader className="pb-1">
+                    <CardTitle className="text-2xl">Total ingresos por medios de pago</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {Object.entries(PAYMENT_LABELS).map(([method, label]) => (
+                      <div key={method} className="flex items-center justify-between">
+                        <span className="text-2xl text-[var(--muted)]">{label}</span>
+                        <span className="text-2xl font-medium text-[var(--foreground)]">
+                          {formatCurrency(rangeSummary.data?.paymentTotals?.[method as keyof typeof PAYMENT_LABELS] ?? 0)}
+                        </span>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+
+                <Card className="rounded-[2.25rem] border-[var(--border)] bg-white/95">
+                  <CardHeader className="pb-1">
+                    <CardTitle className="text-2xl">Total egresos por medio de pago</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {Object.entries(PAYMENT_LABELS).map(([method, label]) => (
+                      <div key={method} className="flex items-center justify-between">
+                        <span className="text-2xl text-[var(--muted)]">{label}</span>
+                        <span className="text-2xl font-medium text-[var(--foreground)]">
+                          {formatCurrency(rangeSummary.data?.supplierPaymentTotals?.[method as keyof typeof PAYMENT_LABELS] ?? 0)}
+                        </span>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
                 </div>
               </div>
+
+              <Card className="rounded-3xl border-[var(--border)] bg-white/95">
+                <CardHeader className="pb-3">
+                  <div className="flex items-center gap-2">
+                    <Clock3 className="h-5 w-5 text-[var(--primary-strong)]" />
+                    <CardTitle>Historial de Cierres</CardTitle>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="mb-3 flex items-center justify-between text-sm text-[var(--muted)]">
+                    <span>{rangeFrom} a {rangeTo}</span>
+                    <span>{closuresForView.length} cierres</span>
+                  </div>
+
+                  {closuresForView.length ? (
+                    <div className="overflow-x-auto rounded-2xl border border-[var(--border)]">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Sesión</TableHead>
+                            <TableHead>Abierta</TableHead>
+                            <TableHead>Cerrada</TableHead>
+                            <TableHead>Ventas</TableHead>
+                            <TableHead>Total de caja</TableHead>
+                            <TableHead>Diferencia</TableHead>
+                            <TableHead>Detalle</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {closuresForView.map((closure) => (
+                            <TableRow key={closure.id}>
+                              <TableCell>
+                                <Badge variant="outline">#{closure.id.slice(-4).toUpperCase()}</Badge>
+                              </TableCell>
+                              <TableCell>{formatDateTime(closure.openedAt)}</TableCell>
+                              <TableCell>{formatDateTime(closure.closedAt)}</TableCell>
+                              <TableCell>{formatCurrency(closure.salesTotal)}</TableCell>
+                              <TableCell>{formatCurrency(closure.expectedCash)}</TableCell>
+                              <TableCell>
+                                <span className={(closure.difference ?? 0) >= 0 ? "font-semibold text-[var(--primary-strong)]" : "font-semibold text-[var(--danger)]"}>
+                                  {formatCurrency(closure.difference ?? 0)}
+                                </span>
+                              </TableCell>
+                              <TableCell>
+                                <Button type="button" variant="outline" size="sm" onClick={() => setSelectedClosureId(closure.id)}>
+                                  Ver detalle
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-sm text-[var(--muted)]">
+                      No hay cierres en el rango seleccionado.
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+          </>
+
+          {isError ? (
+            <Card>
+              <CardContent className="p-4 text-sm text-[var(--danger)]">
+                {formatApiError(overviewError, "No se pudieron cargar los datos de caja.")}
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
+
+      {isExpenseModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+          <div className="w-full max-w-xl rounded-2xl border border-[var(--border)] bg-white p-5 shadow-xl">
+            <h3 className="text-lg font-semibold text-[var(--foreground)]">Registrar gasto</h3>
+            <p className="mt-1 text-sm text-[var(--muted)]">Este egreso impacta en caja y en el ticket de cierre.</p>
+
+            <div className="mt-4 space-y-3">
+              <Input placeholder="Proveedor" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} />
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="Monto"
+                value={supplierAmount}
+                onChange={(e) => setSupplierAmount(e.target.value)}
+              />
+              <Select value={supplierMethod} onChange={(e) => setSupplierMethod(e.target.value as keyof typeof PAYMENT_LABELS)}>
+                <option value="cash">Efectivo</option>
+                <option value="transfer">Transferencia</option>
+                <option value="credit_card">Tarjeta crédito</option>
+                <option value="debit_card">Tarjeta débito</option>
+              </Select>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setIsExpenseModalOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="button" onClick={handleRegisterExpense} disabled={registerSupplierPayment.isPending}>
+                Guardar gasto
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {isOpenCashModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-white p-5 shadow-xl">
+            <h3 className="text-lg font-semibold text-[var(--foreground)]">Abrir caja</h3>
+            <p className="mt-1 text-sm text-[var(--muted)]">Ingresá el monto inicial para abrir la caja.</p>
+            <div className="mt-4">
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={openingCash}
+                onChange={(e) => setOpeningCash(e.target.value)}
+                placeholder="Caja inicial"
+              />
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setIsOpenCashModalOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="button" onClick={handleOpenCash} disabled={openCash.isPending}>
+                Abrir caja
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {selectedClosureId ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
+              <div>
+                <p className="text-sm font-semibold text-[var(--foreground)]">Detalle de cierre</p>
+                <p className="text-xs text-[var(--muted)]">
+                  {closureDetail.data ? `Sesión #${closureDetail.data.id.slice(-4).toUpperCase()}` : "Cargando..."}
+                </p>
+              </div>
+              <Button type="button" onClick={closeClosureDetail}>Cerrar</Button>
+            </div>
+
+            <div className="grid h-full gap-4 overflow-y-auto p-5 lg:grid-cols-[1.1fr_0.9fr]">
+              <Card className="rounded-3xl border-[var(--border)]">
+                <CardHeader className="pb-2">
+                  <CardTitle>Resumen</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-base">
+                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Abierta</span><span>{formatDateTime(closureDetail.data?.openedAt ?? null)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Cerrada</span><span>{formatDateTime(closureDetail.data?.closedAt ?? null)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Abierta por</span><span>{closureDetail.data?.openedBy?.name ?? "-"}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Cerrada por</span><span>{closureDetail.data?.closedBy?.name ?? "-"}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Total vendido</span><span>{formatCurrency(closureDetail.data?.salesTotal ?? 0)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Caja esperada</span><span>{formatCurrency(closureDetail.data?.expectedCash ?? 0)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Caja real</span><span>{formatCurrency(closureDetail.data?.actualCash ?? 0)}</span></div>
+                  <div className="flex items-center justify-between font-semibold"><span>Diferencia</span><span>{formatCurrency(closureDetail.data?.difference ?? 0)}</span></div>
+                </CardContent>
+              </Card>
+
+              <div className="space-y-4">
+                <Card className="rounded-3xl border-[var(--border)]">
+                  <CardHeader className="pb-2">
+                    <CardTitle>Totales por medio de pago</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {Object.entries(PAYMENT_LABELS).map(([method, label]) => (
+                      <div key={method} className="flex items-center justify-between">
+                        <span className="text-[var(--muted)]">{label}</span>
+                        <span>{formatCurrency(closureDetail.data?.paymentTotals?.[method as keyof typeof PAYMENT_LABELS] ?? 0)}</span>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+
+                <Card className="rounded-3xl border-[var(--border)]">
+                  <CardHeader className="pb-2">
+                    <CardTitle>Previsualización</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="h-[360px] overflow-hidden rounded-xl border border-[var(--border)]">
+                      {closurePreviewUrl ? (
+                        <iframe ref={closureIframeRef} title="Previsualización cierre" src={closurePreviewUrl} className="h-full w-full border-0" />
+                      ) : (
+                        <div className="p-4 text-sm text-[var(--muted)]">Generando previsualización...</div>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          try {
+                            closureIframeRef.current?.contentWindow?.focus();
+                            closureIframeRef.current?.contentWindow?.print();
+                          } catch {
+                            if (closurePreviewUrl) {
+                              window.open(closurePreviewUrl, "_blank", "noopener,noreferrer");
+                            }
+                          }
+                        }}
+                        disabled={!closurePreviewUrl}
+                        className="flex-1"
+                      >
+                        Imprimir
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          if (closureDetail.data) {
+                            downloadCashRegisterClosureReceiptPdf(closureDetail.data);
+                          }
+                        }}
+                        disabled={!closureDetail.data}
+                        className="flex-1"
+                      >
+                        Descargar
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {selectedSaleId ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
+              <div>
+                <p className="text-sm font-semibold text-[var(--foreground)]">Detalle de venta y ticket</p>
+                <p className="text-xs text-[var(--muted)]">{saleDetail.data ? `Venta ${saleDetail.data.id.slice(-8).toUpperCase()}` : "Cargando..."}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    try {
+                      receiptIframeRef.current?.contentWindow?.focus();
+                      receiptIframeRef.current?.contentWindow?.print();
+                    } catch {
+                      if (salePreviewSrc) {
+                        window.open(salePreviewSrc, "_blank", "noopener,noreferrer");
+                      }
+                    }
+                  }}
+                  disabled={!salePreviewSrc}
+                >
+                  Imprimir
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={async () => {
+                    if (saleDetail.data) {
+                      await downloadSaleReceiptPdf(saleDetail.data);
+                    }
+                  }}
+                  disabled={!saleDetail.data}
+                >
+                  Descargar
+                </Button>
+                <Button type="button" onClick={closeSaleDetail}>Cerrar</Button>
+              </div>
+            </div>
+
+            {saleDetail.isLoading ? (
+              <div className="p-4">
+                <Skeleton className="h-[80vh]" />
+              </div>
+            ) : null}
+
+            {!saleDetail.isLoading && salePreviewSrc ? (
+              <iframe ref={receiptIframeRef} title="Vista previa de ticket" src={salePreviewSrc} className="h-full w-full border-0" />
+            ) : null}
+
+            {!saleDetail.isLoading && !salePreviewSrc ? (
+              <div className="p-6 text-sm text-[var(--muted)]">No se pudo generar la vista previa del ticket para esta venta.</div>
             ) : null}
           </div>
         </div>

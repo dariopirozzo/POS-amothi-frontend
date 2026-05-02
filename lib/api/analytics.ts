@@ -1,6 +1,6 @@
 import { apiRequest } from "@/lib/api/client";
 import { getCashRegisterOverview } from "@/lib/api/cash-register";
-import { type AnalyticsResponse } from "@/lib/api/types";
+import { type AnalyticsResponse, type SalesInsightsRange } from "@/lib/api/types";
 import { getProducts } from "@/lib/api/products";
 
 type BackendTopProduct = {
@@ -61,11 +61,15 @@ export async function getAnalytics() {
     })),
     topProducts: topProducts.map((entry) => ({
       product: entry.name ?? "Producto sin nombre",
-      amount: entry.totalRevenue ?? 0,
+      amount: entry.quantitySold ?? 0,
     })),
     profitMargins: profitMargins.map((entry) => ({
       product: entry.name ?? "Producto sin nombre",
       amount: entry.marginPercentage ?? 0,
     })),
   } satisfies AnalyticsResponse;
+}
+
+export function getSalesInsightsByRange(from: string, to: string) {
+  return apiRequest<SalesInsightsRange>(`/analytics/sales-insights-range?from=${from}&to=${to}`);
 }

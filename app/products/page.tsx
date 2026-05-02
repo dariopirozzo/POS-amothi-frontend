@@ -70,6 +70,7 @@ export default function ProductsPage() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [lowStockModalOpen, setLowStockModalOpen] = useState(false);
   const [lowStockSearch, setLowStockSearch] = useState("");
+  const [attentionTab, setAttentionTab] = useState<"warning" | "out_of_stock">("warning");
   const pendingBarcodeScan = useStore((state) => state.pendingBarcodeScan);
   const queuePendingBarcodeScan = useStore((state) => state.queuePendingBarcodeScan);
   const clearPendingBarcodeScan = useStore((state) => state.clearPendingBarcodeScan);
@@ -113,14 +114,26 @@ export default function ProductsPage() {
         }),
     [products],
   );
+  const warningProducts = useMemo(
+    () => lowStockProducts.filter((product) => product.stock > 0),
+    [lowStockProducts],
+  );
+  const outOfStockProducts = useMemo(
+    () => lowStockProducts.filter((product) => product.stock <= 0),
+    [lowStockProducts],
+  );
+  const activeAttentionProducts = useMemo(
+    () => (attentionTab === "warning" ? warningProducts : outOfStockProducts),
+    [attentionTab, outOfStockProducts, warningProducts],
+  );
   const lowStockSearchResults = useMemo(() => {
     const normalizedSearch = lowStockSearch.trim().toLowerCase();
 
     if (!normalizedSearch) {
-      return lowStockProducts;
+      return activeAttentionProducts;
     }
 
-    return lowStockProducts.filter((product) =>
+    return activeAttentionProducts.filter((product) =>
       [
         product.name,
         product.barcode ?? "",
@@ -132,7 +145,7 @@ export default function ProductsPage() {
         .toLowerCase()
         .includes(normalizedSearch),
     );
-  }, [lowStockProducts, lowStockSearch]);
+  }, [activeAttentionProducts, lowStockSearch]);
   const visibleLowStockProducts = lowStockSearchResults.slice(0, 6);
 
   const scannedProduct = useMemo(() => {
@@ -252,18 +265,13 @@ export default function ProductsPage() {
   return (
     <AppShell title="Productos" subtitle="Catálogo y control de stock en una sola lista">
       <div className="space-y-4">
-        <Card className="overflow-hidden">
+        <Card className="overflow-hidden bg-white/95">
           <CardHeader className="relative pb-4">
             <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,#455A64_0%,#00BFA5_50%,#FFB300_100%)]" />
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <CardDescription>Atención</CardDescription>
                 <CardTitle className="text-3xl">Qué necesita atención</CardTitle>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <span className="rounded-full bg-[rgba(255,179,0,0.16)] px-3 py-1 text-sm font-semibold text-[#7A5200]">
-                    {lowStockProducts.length} productos
-                  </span>
-                </div>
               </div>
               <Button asChild>
                 <Link href="/products/new">Agregar producto</Link>
@@ -279,13 +287,29 @@ export default function ProductsPage() {
               </div>
             ) : lowStockProducts.length ? (
               <div className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant={attentionTab === "warning" ? "default" : "outline"}
+                    onClick={() => setAttentionTab("warning")}
+                  >
+                    Alerta ({warningProducts.length})
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={attentionTab === "out_of_stock" ? "default" : "outline"}
+                    onClick={() => setAttentionTab("out_of_stock")}
+                  >
+                    Sin stock ({outOfStockProducts.length})
+                  </Button>
+                </div>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <div className="relative min-w-0 flex-1">
                     <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
                     <Input
                       value={lowStockSearch}
                       onChange={(event) => setLowStockSearch(event.target.value)}
-                      placeholder="Buscar producto con stock bajo"
+                      placeholder="Buscar producto"
                       className="pl-11"
                     />
                   </div>
@@ -299,10 +323,20 @@ export default function ProductsPage() {
                     {visibleLowStockProducts.map((product) => (
                       <div
                         key={product.id}
-                        className="rounded-2xl border border-[rgba(255,179,0,0.25)] bg-[rgba(255,179,0,0.08)] p-3"
+                        className={
+                          attentionTab === "warning"
+                            ? "rounded-2xl border border-[rgba(255,179,0,0.25)] bg-[rgba(255,179,0,0.08)] p-3"
+                            : "rounded-2xl border border-[rgba(212,61,51,0.22)] bg-[rgba(212,61,51,0.08)] p-3"
+                        }
                       >
                         <div className="flex items-center gap-3">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[rgba(255,179,0,0.18)] text-[#7A5200]">
+                          <span
+                            className={
+                              attentionTab === "warning"
+                                ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[rgba(255,179,0,0.18)] text-[#7A5200]"
+                                : "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[rgba(212,61,51,0.16)] text-[var(--danger)]"
+                            }
+                          >
                             <TriangleAlert className="h-5 w-5" />
                           </span>
                           <div className="min-w-0">
@@ -310,7 +344,9 @@ export default function ProductsPage() {
                               {product.name}
                             </p>
                             <p className="mt-1 text-xs text-[var(--muted)]">
-                              Stock {product.stock} de mínimo {product.minimumStock}
+                              {attentionTab === "warning"
+                                ? `Stock ${product.stock} de mínimo ${product.minimumStock}`
+                                : `Sin stock · mínimo ${product.minimumStock}`}
                             </p>
                           </div>
                         </div>
@@ -319,7 +355,9 @@ export default function ProductsPage() {
                   </div>
                 ) : (
                   <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-white/70 p-4 text-sm text-[var(--muted)]">
-                    No hay alertas que coincidan con la búsqueda.
+                    {attentionTab === "warning"
+                      ? "No hay productos en warning que coincidan con la búsqueda."
+                      : "No hay productos sin stock que coincidan con la búsqueda."}
                   </div>
                 )}
               </div>
@@ -335,7 +373,7 @@ export default function ProductsPage() {
 
         {products ? (
           <>
-            <Card>
+            <Card className="bg-white/95">
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -389,7 +427,7 @@ export default function ProductsPage() {
         ) : null}
 
         {isError ? (
-          <Card>
+          <Card className="bg-white/95">
             <CardContent className="p-4 text-sm text-[var(--danger)]">
               Error al cargar productos desde la API.
             </CardContent>
@@ -403,10 +441,12 @@ export default function ProductsPage() {
             <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] p-4 sm:p-5">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
-                  Stock bajo
+                  Atención de stock
                 </p>
                 <h2 className="mt-1 text-2xl font-semibold text-[var(--foreground)]">
-                  {lowStockProducts.length} productos necesitan atención
+                  {attentionTab === "warning"
+                    ? `${warningProducts.length} productos en warning`
+                    : `${outOfStockProducts.length} productos sin stock`}
                 </h2>
               </div>
               <Button
@@ -419,6 +459,22 @@ export default function ProductsPage() {
               </Button>
             </div>
             <div className="max-h-[70vh] overflow-y-auto p-4 sm:p-5">
+              <div className="mb-4 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant={attentionTab === "warning" ? "default" : "outline"}
+                  onClick={() => setAttentionTab("warning")}
+                >
+                  Alerta ({warningProducts.length})
+                </Button>
+                <Button
+                  type="button"
+                  variant={attentionTab === "out_of_stock" ? "default" : "outline"}
+                  onClick={() => setAttentionTab("out_of_stock")}
+                >
+                  Sin stock ({outOfStockProducts.length})
+                </Button>
+              </div>
               <div className="space-y-2">
                 {lowStockSearchResults.length ? lowStockSearchResults.map((product) => {
                   const shortage = Math.max((product.minimumStock ?? 0) - product.stock, 0);
@@ -437,16 +493,26 @@ export default function ProductsPage() {
                         </p>
                       </div>
                       <div className="text-sm text-[var(--muted)]">
-                        Stock {product.stock} de {product.minimumStock}
+                        {attentionTab === "warning"
+                          ? `Stock ${product.stock} de ${product.minimumStock}`
+                          : `Sin stock de ${product.minimumStock}`}
                       </div>
-                      <div className="text-sm font-semibold text-[#7A5200]">
-                        Faltan {shortage}
+                      <div
+                        className={
+                          attentionTab === "warning"
+                            ? "text-sm font-semibold text-[#7A5200]"
+                            : "text-sm font-semibold text-[var(--danger)]"
+                        }
+                      >
+                        {attentionTab === "warning" ? `Faltan ${shortage}` : "Reposición urgente"}
                       </div>
                     </div>
                   );
                 }) : (
                   <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-white/70 p-6 text-center text-sm text-[var(--muted)]">
-                    No hay alertas que coincidan con la búsqueda.
+                    {attentionTab === "warning"
+                      ? "No hay productos en warning que coincidan con la búsqueda."
+                      : "No hay productos sin stock que coincidan con la búsqueda."}
                   </div>
                 )}
               </div>

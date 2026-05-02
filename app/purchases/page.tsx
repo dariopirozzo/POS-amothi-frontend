@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -17,7 +19,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useRetrySaleBilling, useSaleDetail, useSales } from "@/lib/hooks/use-sales";
-import { downloadSaleReceiptPdf, tryPrintSaleReceipt } from "@/lib/printing/sale-receipt";
+import { getSalesInsightsByRange } from "@/lib/api/analytics";
+import {
+  createSaleReceiptPreview,
+  downloadSaleReceiptPdf,
+  tryPrintSaleReceipt,
+} from "@/lib/printing/sale-receipt";
 import { formatCurrency } from "@/lib/utils";
 
 const PAYMENT_LABELS = {
@@ -35,6 +42,11 @@ function formatDateTime(value: string) {
   }).format(new Date(value));
 }
 
+function toDateInputValue(date: Date) {
+  const tzOffsetMs = date.getTimezoneOffset() * 60 * 1000;
+  return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 10);
+}
+
 const BILLING_BADGES = {
   billed: { label: "Facturado", variant: "success" as const },
   pending: { label: "Pendiente", variant: "warning" as const },
@@ -45,8 +57,55 @@ export default function PurchasesPage() {
   const { data: sales, isLoading, isError } = useSales();
   const retryBilling = useRetrySaleBilling();
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
+  const [fromDate, setFromDate] = useState(() => toDateInputValue(new Date()));
+  const [toDate, setToDate] = useState(() => toDateInputValue(new Date()));
+  const [isFilterActive, setIsFilterActive] = useState(false);
+  const [salePreview, setSalePreview] = useState<{ url: string; fileName: string } | null>(null);
+  const salePreviewCleanupRef = useRef<(() => void) | null>(null);
+  const salePreviewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const saleDetail = useSaleDetail(selectedSaleId);
   const isSaleDetailLoading = saleDetail.isLoading || (saleDetail.isFetching && !saleDetail.data);
+  const salesInsights = useQuery({
+    queryKey: ["sales-insights-range", { fromDate, toDate }],
+    queryFn: () => getSalesInsightsByRange(fromDate, toDate),
+    enabled: Boolean(fromDate && toDate && isFilterActive),
+  });
+
+  useEffect(
+    () => () => {
+      salePreviewCleanupRef.current?.();
+      salePreviewCleanupRef.current = null;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!saleDetail.data) {
+      return;
+    }
+
+    let cancelled = false;
+
+    createSaleReceiptPreview(saleDetail.data)
+      .then((preview) => {
+        if (cancelled) {
+          preview.cleanup?.();
+          return;
+        }
+        salePreviewCleanupRef.current?.();
+        salePreviewCleanupRef.current = preview.cleanup ?? null;
+        setSalePreview({ url: preview.url, fileName: preview.fileName });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSalePreview(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [saleDetail.data]);
 
   const handleRetryBilling = async (saleId: string) => {
     try {
@@ -64,10 +123,82 @@ export default function PurchasesPage() {
     }
   };
 
+  const handleApplyFilter = () => {
+    if (!fromDate || !toDate) {
+      toast.error("Completá ambas fechas.");
+      return;
+    }
+
+    if (fromDate > toDate) {
+      toast.error("La fecha desde no puede ser mayor a la fecha hasta.");
+      return;
+    }
+
+    setIsFilterActive(true);
+  };
+
+  const handleClearFilter = () => {
+    setIsFilterActive(false);
+  };
+
+  const closeSaleDetail = () => {
+    setSelectedSaleId(null);
+    setSalePreview(null);
+    salePreviewCleanupRef.current?.();
+    salePreviewCleanupRef.current = null;
+  };
+
+  const salePreviewSrc = saleDetail.data?.fiscalInvoice?.pdfUrl || salePreview?.url || null;
+
   return (
     <AppShell title="Historial de ventas" subtitle="Cada venta con tipo de comprobante, pagos y datos para impresión">
       <div className="space-y-4">
-        <Card>
+        <Card className="bg-white/95">
+          <CardHeader className="pb-3">
+            <CardTitle>Consultas de ventas</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-2">
+                <label htmlFor="sales-from" className="text-sm font-medium text-[var(--foreground)]">Desde</label>
+                <Input id="sales-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="sales-to" className="text-sm font-medium text-[var(--foreground)]">Hasta</label>
+                <Input id="sales-to" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+              </div>
+              <div className="flex items-end">
+                <Button variant="outline" onClick={handleApplyFilter}>Filtrar</Button>
+              </div>
+              <div className="flex items-end">
+                <Button variant="outline" onClick={handleClearFilter}>Limpiar filtros</Button>
+              </div>
+            </div>
+
+            {isFilterActive && salesInsights.data ? (
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="rounded-[18px] border border-[var(--border)] bg-white/95 p-3">
+                  <p className="text-xs text-[var(--muted)]">Cantidad de ventas</p>
+                  <p className="text-lg font-semibold">{salesInsights.data.salesCount}</p>
+                </div>
+                <div className="rounded-[18px] border border-[var(--border)] bg-white/95 p-3">
+                  <p className="text-xs text-[var(--muted)]">Total vendido</p>
+                  <p className="text-lg font-semibold">{formatCurrency(salesInsights.data.totalSales)}</p>
+                </div>
+                <div className="rounded-[18px] border border-[var(--border)] bg-white/95 p-3">
+                  <p className="text-xs text-[var(--muted)]">Producto más vendido</p>
+                  <p className="text-sm font-semibold">
+                    {salesInsights.data.topProduct
+                      ? `${salesInsights.data.topProduct.name} (${salesInsights.data.topProduct.quantitySold})`
+                      : "Sin ventas en el período"}
+                  </p>
+                </div>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white/95">
           <CardHeader className="pb-3">
             <CardTitle>Ventas</CardTitle>
           </CardHeader>
@@ -184,14 +315,14 @@ export default function PurchasesPage() {
                   {selectedSaleId}
                 </h3>
               </div>
-              <Button variant="outline" onClick={() => setSelectedSaleId(null)}>
+              <Button variant="outline" onClick={closeSaleDetail}>
                 Cerrar
               </Button>
             </div>
 
             {isSaleDetailLoading ? (
               <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-                <Card>
+                <Card className="bg-white/95">
                   <CardHeader className="pb-3">
                     <CardTitle>Cargando detalle...</CardTitle>
                   </CardHeader>
@@ -209,7 +340,7 @@ export default function PurchasesPage() {
                 </Card>
 
                 <div className="space-y-4">
-                  <Card>
+                  <Card className="bg-white/95">
                     <CardHeader className="pb-3">
                       <CardTitle>Resumen</CardTitle>
                     </CardHeader>
@@ -222,7 +353,7 @@ export default function PurchasesPage() {
                     </CardContent>
                   </Card>
 
-                  <Card>
+                  <Card className="bg-white/95">
                     <CardHeader className="pb-3">
                       <CardTitle>Acciones</CardTitle>
                     </CardHeader>
@@ -236,7 +367,7 @@ export default function PurchasesPage() {
             ) : null}
 
             {saleDetail.isError ? (
-              <Card className="mt-6">
+              <Card className="mt-6 bg-white/95">
                 <CardContent className="p-6 text-sm text-[var(--danger)]">
                   No se pudo cargar el detalle de la venta. Cerrá el modal e intentá abrirlo nuevamente.
                 </CardContent>
@@ -245,7 +376,7 @@ export default function PurchasesPage() {
 
             {!isSaleDetailLoading && saleDetail.data ? (
               <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-                <Card>
+                <Card className="bg-white/95">
                   <CardHeader className="pb-3">
                     <CardTitle>Ítems</CardTitle>
                   </CardHeader>
@@ -283,7 +414,7 @@ export default function PurchasesPage() {
                 </Card>
 
                 <div className="space-y-4">
-                  <Card>
+                  <Card className="bg-white/95">
                     <CardHeader className="pb-3">
                       <CardTitle>Resumen</CardTitle>
                     </CardHeader>
@@ -372,7 +503,7 @@ export default function PurchasesPage() {
                     </CardContent>
                   </Card>
 
-                  <Card>
+                  <Card className="bg-white/95">
                     <CardHeader className="pb-3">
                       <CardTitle>Desglose de pago</CardTitle>
                     </CardHeader>
@@ -386,22 +517,40 @@ export default function PurchasesPage() {
                     </CardContent>
                   </Card>
 
-                  <Card>
+                  <Card className="bg-white/95">
                     <CardHeader className="pb-3">
-                      <CardTitle>Payload imprimible</CardTitle>
+                      <CardTitle>Ticket</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
-                      <pre className="max-h-64 overflow-auto rounded-[20px] border border-[var(--border)] bg-[var(--background)] p-3 text-xs text-[var(--secondary)]">
-                        {JSON.stringify(saleDetail.data.ticketPayload, null, 2)}
-                      </pre>
+                      <div className="h-72 overflow-hidden rounded-[20px] border border-[var(--border)] bg-[var(--background)]">
+                        {salePreviewSrc ? (
+                          <iframe
+                            ref={salePreviewIframeRef}
+                            title="Vista previa ticket"
+                            src={salePreviewSrc}
+                            className="h-full w-full border-0"
+                          />
+                        ) : (
+                          <div className="p-3 text-xs text-[var(--secondary)]">
+                            No se pudo generar la previsualización del ticket.
+                          </div>
+                        )}
+                      </div>
                       <div className="grid gap-2">
                         <Button
                           className="w-full"
                           onClick={async () => {
-                            const printed = await tryPrintSaleReceipt(saleDetail.data);
-                            if (!printed) {
-                              await downloadSaleReceiptPdf(saleDetail.data);
+                            if (salePreviewSrc) {
+                              try {
+                                salePreviewIframeRef.current?.contentWindow?.focus();
+                                salePreviewIframeRef.current?.contentWindow?.print();
+                                return;
+                              } catch {
+                                // fallback below
+                              }
                             }
+                            const printed = await tryPrintSaleReceipt(saleDetail.data);
+                            if (!printed) await downloadSaleReceiptPdf(saleDetail.data);
                           }}
                         >
                           Imprimir ticket

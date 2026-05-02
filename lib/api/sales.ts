@@ -10,6 +10,7 @@ export function createSale(payload: CreateSaleInput) {
   return apiRequest<CreateSaleResponse>("/sales", {
     method: "POST",
     body: payload,
+    timeoutMs: 8000,
   });
 }
 

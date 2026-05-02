@@ -21,7 +21,7 @@ export function Sidebar({ mobile = false }: SidebarProps) {
   return (
     <aside
       className={cn(
-        "flex h-full w-full min-w-0 flex-col rounded-[32px] border border-[var(--border)] bg-[rgba(248,251,248,0.9)] p-4 shadow-[0_24px_50px_-36px_rgba(28,39,39,0.34)] backdrop-blur",
+        "flex h-full w-full min-w-0 flex-col rounded-[32px] border border-[var(--border)] bg-white/95 p-4 shadow-[0_24px_50px_-36px_rgba(28,39,39,0.34)] backdrop-blur",
         mobile && "rounded-none border-0 bg-[var(--background)] shadow-none",
       )}
     >

@@ -39,7 +39,7 @@ export function ProductTable({ products, onDelete }: ProductTableProps) {
   };
 
   return (
-    <Card>
+    <Card className="bg-white/95">
       <CardHeader className="pb-3">
         <CardTitle>Lista de productos</CardTitle>
       </CardHeader>

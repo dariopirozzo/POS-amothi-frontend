@@ -6,12 +6,17 @@ import {
   closeCashRegister,
   getCashRegisterClosureDetail,
   getCashRegisterClosures,
+  getCashRegisterMonthlySummary,
   getCashRegisterOverview,
+  getCashRegisterSummaryByRange,
   openCashRegister,
+  registerSupplierPayment,
   type CashRegisterClosure,
   type CashRegisterOverview,
+  type CashRegisterRangeSummary,
   type CloseCashRegisterInput,
   type OpenCashRegisterInput,
+  type RegisterSupplierPaymentInput,
 } from "@/lib/api";
 
 export function useCashRegisterOverview(enabled = true) {
@@ -26,6 +31,22 @@ export function useCashRegisterClosures(limit = 100) {
   return useQuery<CashRegisterClosure[]>({
     queryKey: ["cash-register", "closures", { limit }],
     queryFn: () => getCashRegisterClosures(limit),
+  });
+}
+
+export function useCashRegisterSummaryByRange(from: string, to: string, enabled = true) {
+  return useQuery<CashRegisterRangeSummary>({
+    queryKey: ["cash-register", "summary-range", { from, to }],
+    queryFn: () => getCashRegisterSummaryByRange(from, to),
+    enabled,
+  });
+}
+
+export function useCashRegisterMonthlySummary(year: number, month: number, enabled = true) {
+  return useQuery<CashRegisterRangeSummary>({
+    queryKey: ["cash-register", "summary-month", { year, month }],
+    queryFn: () => getCashRegisterMonthlySummary(year, month),
+    enabled,
   });
 }
 
@@ -55,6 +76,18 @@ export function useCloseCashRegister() {
   return useMutation({
     mutationFn: ({ sessionId, payload }: { sessionId: string; payload: CloseCashRegisterInput }) =>
       closeCashRegister(sessionId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["cash-register"] });
+    },
+  });
+}
+
+export function useRegisterSupplierPayment() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ sessionId, payload }: { sessionId: string; payload: RegisterSupplierPaymentInput }) =>
+      registerSupplierPayment(sessionId, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cash-register"] });
     },

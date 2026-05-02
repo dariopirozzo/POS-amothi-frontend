@@ -402,7 +402,7 @@ export function ProductSearch({
 
   return (
     <>
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden bg-white/95">
         <CardHeader className="relative pb-4">
           <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,#00BFA5_0%,#455A64_65%,#FFB300_100%)]" />
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -442,11 +442,18 @@ export function ProductSearch({
                     }
 
                     event.preventDefault();
+                    const query = search.trim();
+
+                    // Evita falsos "no encontrado" cuando el lector USB inyecta teclas
+                    // y el input solo llega a capturar una parte corta del código.
+                    if (query.length < 4) {
+                      return;
+                    }
 
                     if (visibleProducts.length === 1) {
                       void handleAddProduct(visibleProducts[0]);
-                    } else if (search.trim()) {
-                      void processConfirmedBarcode(search, "manual");
+                    } else if (query) {
+                      void processConfirmedBarcode(query, "manual");
                     }
                   }}
                 />
@@ -459,7 +466,7 @@ export function ProductSearch({
             </div>
 
             {search.trim() ? (
-              <div className="rounded-[24px] border border-[var(--border)] bg-white/86 p-2">
+              <div className="rounded-[24px] border border-[var(--border)] bg-white/95 p-2">
                 {visibleProducts.length ? (
                   <div className="space-y-2">
                     {visibleProducts.map((product) => (
@@ -495,7 +502,7 @@ export function ProductSearch({
           </div>
 
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
-            <div className="rounded-[28px] border border-[var(--border)] bg-white/84 p-4">
+            <div className="rounded-[28px] border border-[var(--border)] bg-white/95 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
@@ -600,7 +607,7 @@ export function ProductSearch({
               </div>
             </div>
 
-            <div className="space-y-4 rounded-[28px] border border-[var(--border)] bg-white/84 p-4">
+            <div className="space-y-4 rounded-[28px] border border-[var(--border)] bg-white/95 p-4">
               <div className="rounded-[24px] border border-[var(--border)] bg-[var(--background)] p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
                   Resumen de pago

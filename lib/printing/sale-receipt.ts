@@ -70,6 +70,12 @@ type PrintSaleReceiptOptions = {
   printWindow?: Window | null;
 };
 
+export type SaleReceiptPreview = {
+  fileName: string;
+  url: string;
+  cleanup?: () => void;
+};
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
@@ -517,6 +523,17 @@ async function downloadExistingFiscalPdf(payload: TicketPayload) {
   }
 }
 
+function openUrlInPopup(url: string, popup?: Window | null) {
+  if (popup && !popup.closed) {
+    popup.location.href = url;
+    popup.focus();
+    return true;
+  }
+
+  const opened = window.open(url, "_blank", "noopener,noreferrer");
+  return Boolean(opened);
+}
+
 export async function downloadSaleReceiptPdf(sale: AnySale) {
   const payload = extractTicketPayload(sale);
   const printableInvoiceType = resolveReceiptVariant(payload);
@@ -681,6 +698,153 @@ export function prepareSaleReceiptPrintWindow() {
   return window.open("", "_blank", "noopener,noreferrer,width=420,height=720");
 }
 
+export async function openSaleReceiptPdfPreview(sale: AnySale, options?: PrintSaleReceiptOptions) {
+  const payload = extractTicketPayload(sale);
+  const printableInvoiceType = resolveReceiptVariant(payload);
+  const printableFiscalInvoice = resolvePrintableFiscalInvoice(payload);
+  const fiscalPdfUrl = printableFiscalInvoice?.pdfUrl;
+  const popup = options?.printWindow && !options.printWindow.closed ? options.printWindow : null;
+
+  if (fiscalPdfUrl) {
+    return openUrlInPopup(fiscalPdfUrl, popup);
+  }
+
+  const qrDataUrl = await buildArcaQrDataUrl({
+    businessCuil: payload.businessCuil,
+    createdAt: payload.createdAt,
+    fiscalInvoice: printableFiscalInvoice,
+  });
+
+  const estimatedHeight = Math.max(
+    180,
+    110 +
+      payload.items.length * 11 +
+      payload.paymentBreakdown.length * 7 +
+      (payload.discountAmount > 0 ? 7 : 0) +
+      (payload.customer ? 14 : 0) +
+      (shouldShowPendingBillingWarning(payload) ? 18 : 0) +
+      (qrDataUrl ? 45 : 0) +
+      (printableFiscalInvoice ? 16 : 0) +
+      RECEIPT_MANUAL_TEAR_FEED_MM,
+  );
+
+  const doc = new jsPDF({ unit: "mm", format: [RECEIPT_PAPER_WIDTH_MM, estimatedHeight] });
+  let y = 6;
+
+  const leftLine = (text: string, size = 9, bold = false) => {
+    doc.setFont("courier", bold ? "bold" : "normal");
+    doc.setFontSize(size);
+    const lines = doc.splitTextToSize(text, RECEIPT_CONTENT_WIDTH_MM);
+    doc.text(lines, RECEIPT_MARGIN_MM, y);
+    y += lines.length * (size >= 11 ? 5 : 4.2);
+  };
+
+  const centerLine = (text: string, size = 9, bold = false) => {
+    doc.setFont("courier", bold ? "bold" : "normal");
+    doc.setFontSize(size);
+    const lines = doc.splitTextToSize(text, RECEIPT_CONTENT_WIDTH_MM - 2);
+    lines.forEach((line: string) => {
+      doc.text(line, RECEIPT_CENTER_X_MM, y, { align: "center" });
+      y += size >= 11 ? 5 : 4.2;
+    });
+  };
+
+  const twoCol = (left: string, right: string, size = 9, bold = false) => {
+    doc.setFont("courier", bold ? "bold" : "normal");
+    doc.setFontSize(size);
+    const leftLines = doc.splitTextToSize(left, RECEIPT_CONTENT_WIDTH_MM - 22);
+    leftLines.forEach((line: string, index: number) => {
+      doc.text(line, RECEIPT_MARGIN_MM, y);
+      if (index === 0) {
+        doc.text(right, RECEIPT_RIGHT_EDGE_MM, y, { align: "right" });
+      }
+      y += size >= 11 ? 5 : 4.2;
+    });
+  };
+
+  const separator = () => {
+    doc.line(RECEIPT_MARGIN_MM, y, RECEIPT_RIGHT_EDGE_MM, y);
+    y += 4;
+  };
+
+  const vatAmount = calculateVatAmount(payload.total, payload.taxRate);
+  const showDiscount = payload.discountAmount > 0;
+  const showConsumerLabel =
+    printableInvoiceType === "consumer_final" ||
+    printableFiscalInvoice?.documentType === 99 ||
+    printableFiscalInvoice?.documentNumber === 0;
+
+  leftLine(payload.businessName.toUpperCase(), 13, true);
+  if (payload.businessAddress) leftLine(payload.businessAddress.toUpperCase(), 9);
+  if (payload.businessCuil) leftLine(`CUIT NRO.: ${payload.businessCuil}`, 9);
+  if (showConsumerLabel) leftLine("A CONSUMIDOR FINAL", 9);
+  if (payload.customer) {
+    leftLine(`CLIENTE: ${payload.customer.name.toUpperCase()}`, 9);
+    if (payload.customer.documentNumber) {
+      leftLine(`${customerDocumentTypeLabel(payload.customer.documentType)}: ${payload.customer.documentNumber}`, 9);
+    }
+    if (payload.customer.address) leftLine(`DOMICILIO: ${payload.customer.address.toUpperCase()}`, 8);
+  }
+
+  separator();
+  leftLine(`COD. ${formatTicketCode(printableInvoiceType, printableFiscalInvoice)} - ${invoiceLabel(printableInvoiceType, printableFiscalInvoice)}`, 9);
+  leftLine(`P.V. NRO. ${formatPointOfSale(printableFiscalInvoice)} - NRO. T. ${formatTicketNumber(payload.ticketNumber)}`, 9);
+  leftLine(`FECHA ${formatTicketDate(payload.createdAt)}    HORA ${formatTicketTime(payload.createdAt)}`, 9);
+  separator();
+
+  payload.items.forEach((item) => {
+    twoCol(item.description.toUpperCase(), formatTicketAmount(item.lineTotal), 9, true);
+    leftLine(`${item.quantity} X ${formatTicketAmount(item.unitPrice)}`, 8);
+    if (item.barcode) leftLine(`COD: ${item.barcode}`, 8);
+    y += 1;
+  });
+
+  separator();
+  twoCol("SUBTOTAL", formatTicketAmount(payload.subtotal), 9, true);
+  if (showDiscount) twoCol(`DESCUENTO ${formatTicketAmount(payload.discountPercentage)}%`, `-${formatTicketAmount(payload.discountAmount)}`, 9);
+  separator();
+  leftLine("RECIBIMOS", 9, true);
+  payload.paymentBreakdown.forEach((entry) => twoCol(PAYMENT_LABELS[entry.method], formatTicketAmount(entry.amount), 9));
+  separator();
+  twoCol("TOTAL", formatTicketAmount(payload.total), 13, true);
+  separator();
+
+  if (shouldShowPendingBillingWarning(payload)) {
+    leftLine("PENDIENTE DE FACTURACION", 9, true);
+    leftLine((payload.billingError ?? "FALLO LA CONEXION CON ARCA").toUpperCase(), 8);
+    separator();
+  }
+
+  centerLine("REGIMEN DE TRANSPARENCIA FISCAL AL", 9, true);
+  centerLine("CONSUMIDOR (LEY 27.743)", 9, true);
+  centerLine(`IVA ${formatTaxRateLabel(payload.taxRate)}%: ${formatTicketAmount(vatAmount)}`, 9);
+
+  if (qrDataUrl) {
+    y += 2;
+    doc.addImage(qrDataUrl, "PNG", RECEIPT_CENTER_X_MM - RECEIPT_QR_SIZE_MM / 2, y, RECEIPT_QR_SIZE_MM, RECEIPT_QR_SIZE_MM);
+    y += RECEIPT_QR_SIZE_MM + 4;
+  }
+
+  if (printableFiscalInvoice) {
+    centerLine(`CAE ${printableFiscalInvoice.cae}`, 8, true);
+    centerLine(`VTO. CAE ${printableFiscalInvoice.caeDueDate}`, 8);
+  }
+
+  const blob = doc.output("blob");
+  const objectUrl = URL.createObjectURL(blob);
+  const opened = openUrlInPopup(objectUrl, popup);
+
+  if (opened) {
+    window.setTimeout(() => {
+      URL.revokeObjectURL(objectUrl);
+    }, 60000);
+  } else {
+    URL.revokeObjectURL(objectUrl);
+  }
+
+  return opened;
+}
+
 export async function tryPrintSaleReceipt(sale: AnySale, options?: PrintSaleReceiptOptions) {
   const popup = options?.printWindow && !options.printWindow.closed ? options.printWindow : prepareSaleReceiptPrintWindow();
 
@@ -693,20 +857,7 @@ export async function tryPrintSaleReceipt(sale: AnySale, options?: PrintSaleRece
     popup.document.open();
     popup.document.write(html);
     popup.document.close();
-    popup.onafterprint = () => {
-      window.setTimeout(() => {
-        closePrintWindow(popup);
-      }, 100);
-    };
-
-    window.setTimeout(() => {
-      if (popup.closed) {
-        return;
-      }
-
-      popup.focus();
-      popup.print();
-    }, 250);
+    popup.focus();
   } catch {
     closePrintWindow(popup);
     return false;
@@ -716,13 +867,158 @@ export async function tryPrintSaleReceipt(sale: AnySale, options?: PrintSaleRece
 }
 
 export async function deliverSaleReceipt(sale: AnySale, options?: PrintSaleReceiptOptions) {
-  const printed = await tryPrintSaleReceipt(sale, options);
+  const openedPreview = await openSaleReceiptPdfPreview(sale, options);
 
-  if (!printed) {
+  if (!openedPreview) {
     closePrintWindow(options?.printWindow);
     await downloadSaleReceiptPdf(sale);
     return { mode: "pdf" as const };
   }
 
   return { mode: "print" as const };
+}
+
+export async function createSaleReceiptPreview(sale: AnySale): Promise<SaleReceiptPreview> {
+  const payload = extractTicketPayload(sale);
+  const printableInvoiceType = resolveReceiptVariant(payload);
+  const printableFiscalInvoice = resolvePrintableFiscalInvoice(payload);
+  const fileName = `ticket-${formatTicketNumber(payload.ticketNumber)}.pdf`;
+  const fiscalPdfUrl = printableFiscalInvoice?.pdfUrl;
+
+  if (fiscalPdfUrl) {
+    return {
+      fileName,
+      url: fiscalPdfUrl,
+    };
+  }
+
+  const qrDataUrl = await buildArcaQrDataUrl({
+    businessCuil: payload.businessCuil,
+    createdAt: payload.createdAt,
+    fiscalInvoice: printableFiscalInvoice,
+  });
+
+  const estimatedHeight = Math.max(
+    180,
+    110 +
+      payload.items.length * 11 +
+      payload.paymentBreakdown.length * 7 +
+      (payload.discountAmount > 0 ? 7 : 0) +
+      (payload.customer ? 14 : 0) +
+      (shouldShowPendingBillingWarning(payload) ? 18 : 0) +
+      (qrDataUrl ? 45 : 0) +
+      (printableFiscalInvoice ? 16 : 0) +
+      RECEIPT_MANUAL_TEAR_FEED_MM,
+  );
+
+  const doc = new jsPDF({ unit: "mm", format: [RECEIPT_PAPER_WIDTH_MM, estimatedHeight] });
+  let y = 6;
+
+  const leftLine = (text: string, size = 9, bold = false) => {
+    doc.setFont("courier", bold ? "bold" : "normal");
+    doc.setFontSize(size);
+    const lines = doc.splitTextToSize(text, RECEIPT_CONTENT_WIDTH_MM);
+    doc.text(lines, RECEIPT_MARGIN_MM, y);
+    y += lines.length * (size >= 11 ? 5 : 4.2);
+  };
+
+  const centerLine = (text: string, size = 9, bold = false) => {
+    doc.setFont("courier", bold ? "bold" : "normal");
+    doc.setFontSize(size);
+    const lines = doc.splitTextToSize(text, RECEIPT_CONTENT_WIDTH_MM - 2);
+    lines.forEach((line: string) => {
+      doc.text(line, RECEIPT_CENTER_X_MM, y, { align: "center" });
+      y += size >= 11 ? 5 : 4.2;
+    });
+  };
+
+  const twoCol = (left: string, right: string, size = 9, bold = false) => {
+    doc.setFont("courier", bold ? "bold" : "normal");
+    doc.setFontSize(size);
+    const leftLines = doc.splitTextToSize(left, RECEIPT_CONTENT_WIDTH_MM - 22);
+    leftLines.forEach((line: string, index: number) => {
+      doc.text(line, RECEIPT_MARGIN_MM, y);
+      if (index === 0) {
+        doc.text(right, RECEIPT_RIGHT_EDGE_MM, y, { align: "right" });
+      }
+      y += size >= 11 ? 5 : 4.2;
+    });
+  };
+
+  const separator = () => {
+    doc.line(RECEIPT_MARGIN_MM, y, RECEIPT_RIGHT_EDGE_MM, y);
+    y += 4;
+  };
+
+  const vatAmount = calculateVatAmount(payload.total, payload.taxRate);
+  const showDiscount = payload.discountAmount > 0;
+  const showConsumerLabel =
+    printableInvoiceType === "consumer_final" ||
+    printableFiscalInvoice?.documentType === 99 ||
+    printableFiscalInvoice?.documentNumber === 0;
+
+  leftLine(payload.businessName.toUpperCase(), 13, true);
+  if (payload.businessAddress) leftLine(payload.businessAddress.toUpperCase(), 9);
+  if (payload.businessCuil) leftLine(`CUIT NRO.: ${payload.businessCuil}`, 9);
+  if (showConsumerLabel) leftLine("A CONSUMIDOR FINAL", 9);
+  if (payload.customer) {
+    leftLine(`CLIENTE: ${payload.customer.name.toUpperCase()}`, 9);
+    if (payload.customer.documentNumber) {
+      leftLine(`${customerDocumentTypeLabel(payload.customer.documentType)}: ${payload.customer.documentNumber}`, 9);
+    }
+    if (payload.customer.address) leftLine(`DOMICILIO: ${payload.customer.address.toUpperCase()}`, 8);
+  }
+
+  separator();
+  leftLine(`COD. ${formatTicketCode(printableInvoiceType, printableFiscalInvoice)} - ${invoiceLabel(printableInvoiceType, printableFiscalInvoice)}`, 9);
+  leftLine(`P.V. NRO. ${formatPointOfSale(printableFiscalInvoice)} - NRO. T. ${formatTicketNumber(payload.ticketNumber)}`, 9);
+  leftLine(`FECHA ${formatTicketDate(payload.createdAt)}    HORA ${formatTicketTime(payload.createdAt)}`, 9);
+  separator();
+
+  payload.items.forEach((item) => {
+    twoCol(item.description.toUpperCase(), formatTicketAmount(item.lineTotal), 9, true);
+    leftLine(`${item.quantity} X ${formatTicketAmount(item.unitPrice)}`, 8);
+    if (item.barcode) leftLine(`COD: ${item.barcode}`, 8);
+    y += 1;
+  });
+
+  separator();
+  twoCol("SUBTOTAL", formatTicketAmount(payload.subtotal), 9, true);
+  if (showDiscount) twoCol(`DESCUENTO ${formatTicketAmount(payload.discountPercentage)}%`, `-${formatTicketAmount(payload.discountAmount)}`, 9);
+  separator();
+  leftLine("RECIBIMOS", 9, true);
+  payload.paymentBreakdown.forEach((entry) => twoCol(PAYMENT_LABELS[entry.method], formatTicketAmount(entry.amount), 9));
+  separator();
+  twoCol("TOTAL", formatTicketAmount(payload.total), 13, true);
+  separator();
+
+  if (shouldShowPendingBillingWarning(payload)) {
+    leftLine("PENDIENTE DE FACTURACION", 9, true);
+    leftLine((payload.billingError ?? "FALLO LA CONEXION CON ARCA").toUpperCase(), 8);
+    separator();
+  }
+
+  centerLine("REGIMEN DE TRANSPARENCIA FISCAL AL", 9, true);
+  centerLine("CONSUMIDOR (LEY 27.743)", 9, true);
+  centerLine(`IVA ${formatTaxRateLabel(payload.taxRate)}%: ${formatTicketAmount(vatAmount)}`, 9);
+
+  if (qrDataUrl) {
+    y += 2;
+    doc.addImage(qrDataUrl, "PNG", RECEIPT_CENTER_X_MM - RECEIPT_QR_SIZE_MM / 2, y, RECEIPT_QR_SIZE_MM, RECEIPT_QR_SIZE_MM);
+    y += RECEIPT_QR_SIZE_MM + 4;
+  }
+
+  if (printableFiscalInvoice) {
+    centerLine(`CAE ${printableFiscalInvoice.cae}`, 8, true);
+    centerLine(`VTO. CAE ${printableFiscalInvoice.caeDueDate}`, 8);
+  }
+
+  const blob = doc.output("blob");
+  const objectUrl = URL.createObjectURL(blob);
+
+  return {
+    fileName,
+    url: objectUrl,
+    cleanup: () => URL.revokeObjectURL(objectUrl),
+  };
 }

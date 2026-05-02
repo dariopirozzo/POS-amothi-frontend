@@ -1,5 +1,6 @@
 import { apiRequest } from "@/lib/api/client";
 import { type Product } from "@/lib/api/types";
+import { cacheProductsLocally, getCachedProducts } from "@/lib/offline/sales-queue";
 
 export type CreateProductInput = Omit<Product, "id" | "soldCount">;
 
@@ -52,13 +53,23 @@ function toBackendProductPayload(payload: CreateProductInput) {
 }
 
 export async function getProducts(signal?: AbortSignal) {
-  const response = await apiRequest<ProductListResponse>("/products?limit=1000", {
-    signal,
-  });
+  try {
+    const response = await apiRequest<ProductListResponse>("/products?limit=1000", {
+      signal,
+    });
 
-  const items = Array.isArray(response) ? response : response.items ?? [];
+    const items = Array.isArray(response) ? response : response.items ?? [];
+    const mapped = items.map(mapProduct);
+    cacheProductsLocally(mapped);
+    return mapped;
+  } catch (error) {
+    const fallback = getCachedProducts();
+    if (fallback.length > 0) {
+      return fallback;
+    }
 
-  return items.map(mapProduct);
+    throw error;
+  }
 }
 
 export async function createProduct(payload: CreateProductInput) {

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import type { AuthSession } from "@/lib/api/types";
 import { clearStoredAuthSession, getStoredAuthSession, subscribeToAuthSession } from "@/lib/auth/session";
 import { useCashRegisterOverview } from "@/lib/hooks/use-cash-register";
+import { useOfflineQueueStatus } from "@/lib/hooks/use-offline-sync";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store/useStore";
 
@@ -20,8 +21,11 @@ type TopNavbarProps = {
 export function TopNavbar({ title }: TopNavbarProps) {
   const { setMobileSidebarOpen } = useStore();
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
   const cashRegisterOverview = useCashRegisterOverview(Boolean(session));
+  const offlineQueue = useOfflineQueueStatus();
   const router = useRouter();
+  const isSyncingOfflineSales = !isOffline && (offlineQueue.data?.pendingCount ?? 0) > 0;
 
   const completeLogout = () => {
     clearStoredAuthSession();
@@ -36,6 +40,21 @@ export function TopNavbar({ title }: TopNavbarProps) {
     syncSession();
 
     return subscribeToAuthSession(syncSession);
+  }, []);
+
+  useEffect(() => {
+    const syncOnlineStatus = () => {
+      setIsOffline(typeof navigator !== "undefined" ? !navigator.onLine : false);
+    };
+
+    syncOnlineStatus();
+    window.addEventListener("online", syncOnlineStatus);
+    window.addEventListener("offline", syncOnlineStatus);
+
+    return () => {
+      window.removeEventListener("online", syncOnlineStatus);
+      window.removeEventListener("offline", syncOnlineStatus);
+    };
   }, []);
 
   const initials = useMemo(() => {
@@ -105,7 +124,7 @@ export function TopNavbar({ title }: TopNavbarProps) {
 
   return (
     <header className="sticky top-0 z-20 px-4 pt-4 lg:px-2 lg:pt-0">
-      <div className="rounded-[30px] border border-[var(--border)] bg-[rgba(248,251,248,0.88)] p-4 shadow-[0_20px_40px_-34px_rgba(28,39,39,0.32)] backdrop-blur">
+      <div className="rounded-[30px] border border-[var(--border)] bg-white/95 p-4 shadow-[0_20px_40px_-34px_rgba(28,39,39,0.32)] backdrop-blur">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex min-w-0 items-start gap-3">
             <Button
@@ -124,6 +143,17 @@ export function TopNavbar({ title }: TopNavbarProps) {
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+            {isSyncingOfflineSales ? (
+              <span className="inline-flex items-center gap-2 rounded-full border border-[rgba(0,191,165,0.35)] bg-[rgba(0,191,165,0.12)] px-3 py-1 text-xs font-medium text-[var(--primary-strong)]">
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                Sincronizando
+              </span>
+            ) : null}
+            {isOffline ? (
+              <span className="inline-flex items-center rounded-full border border-[rgba(255,179,0,0.35)] bg-[rgba(255,179,0,0.12)] px-3 py-1 text-xs font-medium text-[#7A5200]">
+                Sin conexión
+              </span>
+            ) : null}
             <NotificationsMenu />
 
             {session ? (
