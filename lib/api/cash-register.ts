@@ -6,6 +6,7 @@ import {
   type CloseCashRegisterInput,
   type OpenCashRegisterInput,
   type RegisterSupplierPaymentInput,
+  type UpdateSupplierPaymentInput,
 } from "@/lib/api/types";
 
 export function getCashRegisterOverview() {
@@ -38,6 +39,22 @@ export function registerSupplierPayment(sessionId: string, payload: RegisterSupp
   return apiRequest<CashRegisterOverview["currentSession"]>(`/cash-register/${sessionId}/supplier-payments`, {
     method: "POST",
     body: payload,
+  });
+}
+
+export function updateSupplierPayment(sessionId: string, paymentId: string, payload: UpdateSupplierPaymentInput) {
+  return apiRequest<CashRegisterOverview["currentSession"]>(
+    `/cash-register/${sessionId}/supplier-payments/${paymentId}`,
+    {
+      method: "PUT",
+      body: payload,
+    },
+  );
+}
+
+export function deleteSupplierPayment(sessionId: string, paymentId: string) {
+  return apiRequest<CashRegisterOverview["currentSession"]>(`/cash-register/${sessionId}/supplier-payments/${paymentId}`, {
+    method: "DELETE",
   });
 }
 

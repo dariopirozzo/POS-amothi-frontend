@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   Clock3,
+  Pencil,
   Plus,
   RotateCcw,
   Trash2,
@@ -33,8 +34,10 @@ import {
   useCashRegisterSummaryByRange,
   useCloseCashRegister,
   useDeleteCashRegisterClosure,
+  useDeleteSupplierPayment,
   useOpenCashRegister,
   useRegisterSupplierPayment,
+  useUpdateSupplierPayment,
 } from "@/lib/hooks/use-cash-register";
 import { useSaleDetail } from "@/lib/hooks/use-sales";
 import { ApiError } from "@/lib/api/client";
@@ -87,6 +90,8 @@ export default function CashRegisterPage() {
   const deleteClosure = useDeleteCashRegisterClosure();
   const openCash = useOpenCashRegister();
   const registerSupplierPayment = useRegisterSupplierPayment();
+  const updateSupplierPayment = useUpdateSupplierPayment();
+  const deleteSupplierPayment = useDeleteSupplierPayment();
 
   const [openingCash, setOpeningCash] = useState("0");
   const [rangeFrom, setRangeFrom] = useState(() => toDateInputValue(new Date()));
@@ -98,6 +103,8 @@ export default function CashRegisterPage() {
   const [supplierName, setSupplierName] = useState("");
   const [supplierAmount, setSupplierAmount] = useState("0");
   const [supplierMethod, setSupplierMethod] = useState<keyof typeof PAYMENT_LABELS>("cash");
+  const [supplierNote, setSupplierNote] = useState("");
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
 
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const [selectedClosureId, setSelectedClosureId] = useState<string | null>(null);
@@ -216,7 +223,7 @@ export default function CashRegisterPage() {
     }
   };
 
-  const handleRegisterExpense = async () => {
+  const handleSaveExpense = async () => {
     if (!data?.currentSession) {
       toast.error("No hay una caja abierta");
       return;
@@ -228,21 +235,72 @@ export default function CashRegisterPage() {
     }
 
     try {
-      await registerSupplierPayment.mutateAsync({
-        sessionId: data.currentSession.id,
-        payload: {
-          supplierName: supplierName.trim(),
-          amount: Number(supplierAmount || 0),
-          paymentMethod: supplierMethod,
-        },
-      });
+      const payload = {
+        supplierName: supplierName.trim(),
+        amount: Number(supplierAmount || 0),
+        paymentMethod: supplierMethod,
+        note: supplierNote.trim() || undefined,
+      };
+
+      if (editingExpenseId) {
+        await updateSupplierPayment.mutateAsync({
+          sessionId: data.currentSession.id,
+          paymentId: editingExpenseId,
+          payload,
+        });
+      } else {
+        await registerSupplierPayment.mutateAsync({
+          sessionId: data.currentSession.id,
+          payload,
+        });
+      }
       setSupplierName("");
       setSupplierAmount("0");
       setSupplierMethod("cash");
+      setSupplierNote("");
+      setEditingExpenseId(null);
       setIsExpenseModalOpen(false);
-      toast.success("Egreso registrado");
+      toast.success(editingExpenseId ? "Egreso actualizado" : "Egreso registrado");
     } catch (error) {
-      toast.error(formatApiError(error, "No se pudo registrar el egreso"));
+      toast.error(
+        formatApiError(error, editingExpenseId ? "No se pudo actualizar el egreso" : "No se pudo registrar el egreso"),
+      );
+    }
+  };
+
+  const handleEditExpense = (expenseId: string) => {
+    const expense = data?.currentSession?.supplierPayments.find((item) => item.id === expenseId);
+    if (!expense) {
+      toast.error("No se encontró el egreso seleccionado");
+      return;
+    }
+
+    setSupplierName(expense.supplierName);
+    setSupplierAmount(String(expense.amount));
+    setSupplierMethod(expense.paymentMethod);
+    setSupplierNote(expense.note ?? "");
+    setEditingExpenseId(expense.id);
+    setIsExpenseModalOpen(true);
+  };
+
+  const handleDeleteExpense = async (expenseId: string) => {
+    if (!data?.currentSession) {
+      toast.error("No hay una caja abierta");
+      return;
+    }
+
+    if (!window.confirm("¿Eliminar este egreso? Esta acción no se puede deshacer.")) {
+      return;
+    }
+
+    try {
+      await deleteSupplierPayment.mutateAsync({
+        sessionId: data.currentSession.id,
+        paymentId: expenseId,
+      });
+      toast.success("Egreso eliminado");
+    } catch (error) {
+      toast.error(formatApiError(error, "No se pudo eliminar el egreso"));
     }
   };
 
@@ -366,6 +424,11 @@ export default function CashRegisterPage() {
                         toast.error("No hay una caja abierta");
                         return;
                       }
+                      setEditingExpenseId(null);
+                      setSupplierName("");
+                      setSupplierAmount("0");
+                      setSupplierMethod("cash");
+                      setSupplierNote("");
                       setIsExpenseModalOpen(true);
                     }}
                   >
@@ -462,6 +525,87 @@ export default function CashRegisterPage() {
 
               <Card className="rounded-3xl border-[var(--border)] bg-white/95">
                 <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <CardTitle>Egresos de caja abierta</CardTitle>
+                    <span className="text-sm text-[var(--muted)]">
+                      {data?.currentSession?.supplierPayments.length ?? 0} movimientos
+                    </span>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  {data?.currentSession?.supplierPayments?.length ? (
+                    <div className="overflow-x-auto rounded-2xl border border-[var(--border)]">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Fecha</TableHead>
+                            <TableHead>Proveedor</TableHead>
+                            <TableHead>Medio</TableHead>
+                            <TableHead>Nota</TableHead>
+                            <TableHead>Monto</TableHead>
+                            <TableHead className="text-right">Acciones</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {data.currentSession.supplierPayments
+                            .slice()
+                            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+                            .map((expense) => (
+                              <TableRow key={expense.id}>
+                                <TableCell>{formatDateTime(expense.createdAt)}</TableCell>
+                                <TableCell>{expense.supplierName}</TableCell>
+                                <TableCell>{PAYMENT_LABELS[expense.paymentMethod]}</TableCell>
+                                <TableCell>{expense.note?.trim() || "-"}</TableCell>
+                                <TableCell className="font-semibold text-[var(--danger)]">
+                                  -{formatCurrency(expense.amount)}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  <div className="inline-flex items-center gap-1">
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="h-9 w-9"
+                                      onClick={() => handleEditExpense(expense.id)}
+                                      aria-label={`Editar egreso ${expense.id}`}
+                                      title="Editar egreso"
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="h-9 w-9"
+                                      disabled={
+                                        deleteSupplierPayment.isPending &&
+                                        deleteSupplierPayment.variables?.paymentId === expense.id
+                                      }
+                                      onClick={() => {
+                                        void handleDeleteExpense(expense.id);
+                                      }}
+                                      aria-label={`Eliminar egreso ${expense.id}`}
+                                      title="Eliminar egreso"
+                                    >
+                                      <Trash2 className="h-4 w-4 text-[var(--danger)]" />
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-sm text-[var(--muted)]">
+                      No hay egresos para la caja abierta.
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card className="rounded-3xl border-[var(--border)] bg-white/95">
+                <CardHeader className="pb-3">
                   <div className="flex items-center gap-2">
                     <Clock3 className="h-5 w-5 text-[var(--primary-strong)]" />
                     <CardTitle>Historial de Cierres</CardTitle>
@@ -552,7 +696,9 @@ export default function CashRegisterPage() {
       {isExpenseModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
           <div className="w-full max-w-xl rounded-2xl border border-[var(--border)] bg-white p-5 shadow-xl">
-            <h3 className="text-lg font-semibold text-[var(--foreground)]">Registrar gasto</h3>
+            <h3 className="text-lg font-semibold text-[var(--foreground)]">
+              {editingExpenseId ? "Editar gasto" : "Registrar gasto"}
+            </h3>
             <p className="mt-1 text-sm text-[var(--muted)]">Este egreso impacta en caja y en el ticket de cierre.</p>
 
             <div className="mt-4 space-y-3">
@@ -571,14 +717,30 @@ export default function CashRegisterPage() {
                 <option value="credit_card">Tarjeta crédito</option>
                 <option value="debit_card">Tarjeta débito</option>
               </Select>
+              <Input
+                placeholder="Nota (opcional)"
+                value={supplierNote}
+                onChange={(e) => setSupplierNote(e.target.value)}
+              />
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setIsExpenseModalOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setIsExpenseModalOpen(false);
+                  setEditingExpenseId(null);
+                }}
+              >
                 Cancelar
               </Button>
-              <Button type="button" onClick={handleRegisterExpense} disabled={registerSupplierPayment.isPending}>
-                Guardar gasto
+              <Button
+                type="button"
+                onClick={handleSaveExpense}
+                disabled={registerSupplierPayment.isPending || updateSupplierPayment.isPending}
+              >
+                {editingExpenseId ? "Guardar cambios" : "Guardar gasto"}
               </Button>
             </div>
           </div>

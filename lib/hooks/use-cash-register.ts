@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   closeCashRegister,
+  deleteSupplierPayment,
   deleteCashRegisterClosure,
   getCashRegisterClosureDetail,
   getCashRegisterClosures,
@@ -12,12 +13,14 @@ import {
   getCashRegisterSummaryByRange,
   openCashRegister,
   registerSupplierPayment,
+  updateSupplierPayment,
   type CashRegisterClosure,
   type CashRegisterOverview,
   type CashRegisterRangeSummary,
   type CloseCashRegisterInput,
   type OpenCashRegisterInput,
   type RegisterSupplierPaymentInput,
+  type UpdateSupplierPaymentInput,
 } from "@/lib/api";
 
 export function useCashRegisterOverview(enabled = true) {
@@ -89,6 +92,37 @@ export function useRegisterSupplierPayment() {
   return useMutation({
     mutationFn: ({ sessionId, payload }: { sessionId: string; payload: RegisterSupplierPaymentInput }) =>
       registerSupplierPayment(sessionId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["cash-register"] });
+    },
+  });
+}
+
+export function useUpdateSupplierPayment() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      sessionId,
+      paymentId,
+      payload,
+    }: {
+      sessionId: string;
+      paymentId: string;
+      payload: UpdateSupplierPaymentInput;
+    }) => updateSupplierPayment(sessionId, paymentId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["cash-register"] });
+    },
+  });
+}
+
+export function useDeleteSupplierPayment() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ sessionId, paymentId }: { sessionId: string; paymentId: string }) =>
+      deleteSupplierPayment(sessionId, paymentId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cash-register"] });
     },

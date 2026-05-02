@@ -286,6 +286,8 @@ export type RegisterSupplierPaymentInput = {
   note?: string;
 };
 
+export type UpdateSupplierPaymentInput = RegisterSupplierPaymentInput;
+
 export type SettingsProfile = {
   id: string;
   name: string;
