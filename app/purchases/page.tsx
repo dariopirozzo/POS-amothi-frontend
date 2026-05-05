@@ -73,6 +73,7 @@ export default function PurchasesPage() {
     queryFn: () => getSalesInsightsByRange(fromDate, toDate),
     enabled: Boolean(fromDate && toDate && isFilterActive),
   });
+  const visibleSales = (sales ?? []).filter((sale) => sale.status !== "cancelled");
 
   useEffect(
     () => () => {
@@ -226,7 +227,7 @@ export default function PurchasesPage() {
           <CardContent>
             {isLoading ? <Skeleton className="h-[420px]" /> : null}
 
-            {!isLoading && sales ? (
+            {!isLoading && visibleSales ? (
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
@@ -242,7 +243,7 @@ export default function PurchasesPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {sales.map((sale) => (
+                    {visibleSales.map((sale) => (
                       <TableRow
                         key={sale.id}
                         className="cursor-pointer"
@@ -326,7 +327,7 @@ export default function PurchasesPage() {
               </div>
             ) : null}
 
-            {!isLoading && sales?.length === 0 ? (
+            {!isLoading && visibleSales.length === 0 ? (
               <div className="rounded-[24px] border border-dashed border-[var(--border)] bg-white/72 p-6 text-sm text-[var(--muted)]">
                 Todavía no hay ventas registradas.
               </div>
