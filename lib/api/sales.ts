@@ -28,6 +28,12 @@ export function retrySaleBilling(id: string) {
   });
 }
 
+export function issueSaleFiscalTicket(id: string) {
+  return apiRequest<SaleDetail>(`/sales/${id}/issue-fiscal-ticket`, {
+    method: "POST",
+  });
+}
+
 export function deleteSale(id: string) {
   return apiRequest<void>(`/sales/${id}`, {
     method: "DELETE",

@@ -25,14 +25,17 @@ import {
   type Product,
   type SinglePaymentMethod,
 } from "@/lib/api";
+import { getProductByBarcode } from "@/lib/api/products";
 import { useCreateProduct } from "@/lib/hooks/use-products";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, matchesSearchTokens, normalizeSearchText } from "@/lib/utils";
 import { useStore } from "@/store/useStore";
 
 type ProductSearchProps = {
   products: Product[];
   cart: CartItem[];
   total: number;
+  cartUnits?: number;
+  isCatalogLoading?: boolean;
   isSubmitting?: boolean;
   onAddProduct: (product: Product) => Promise<void> | void;
   onUpdateQuantity: (productId: string, quantity: number) => void;
@@ -123,6 +126,8 @@ export function ProductSearch({
   products,
   cart,
   total,
+  cartUnits = cart.reduce((sum, item) => sum + item.quantity, 0),
+  isCatalogLoading = false,
   isSubmitting,
   onAddProduct,
   onUpdateQuantity,
@@ -137,7 +142,7 @@ export function ProductSearch({
   const [createForm, setCreateForm] = useState<CreateProductInput>(() => buildProductTemplate(""));
   const [invoiceType, setInvoiceType] = useState<InvoiceType>("consumer_final");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
-  const [cashDiscountPercent, setCashDiscountPercent] = useState("0");
+  const [discountPercent, setDiscountPercent] = useState("0");
   const [selectedMixedMethods, setSelectedMixedMethods] = useState<SinglePaymentMethod[]>([
     "cash",
     "debit_card",
@@ -146,6 +151,7 @@ export function ProductSearch({
     splitMixedAmounts(total, ["cash", "debit_card"]),
   );
   const [editingPriceProductId, setEditingPriceProductId] = useState<string | null>(null);
+  const [isResolvingBarcode, setIsResolvingBarcode] = useState(false);
 
   const barcodeInputRef = useRef<HTMLInputElement | null>(null);
   const lastHandledRef = useRef<{ value: string; at: number } | null>(null);
@@ -216,9 +222,13 @@ export function ProductSearch({
       lastHandledRef.current = { value: normalized, at: now };
       focusScannerInput();
 
-      const matched = products.find(
+      const cachedMatch = products.find(
         (product) => product.barcode && normalizeBarcode(product.barcode) === normalized,
       );
+
+      setIsResolvingBarcode(true);
+      const matched = cachedMatch ?? (await getProductByBarcode(normalized).catch(() => null));
+      setIsResolvingBarcode(false);
 
       if (!matched) {
         openCreateFromScanModal(normalized);
@@ -240,7 +250,7 @@ export function ProductSearch({
   );
 
   useEffect(() => {
-    if (!pendingBarcodeScan) {
+    if (!pendingBarcodeScan || isCatalogLoading || isResolvingBarcode) {
       return;
     }
 
@@ -250,10 +260,10 @@ export function ProductSearch({
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [clearPendingBarcodeScan, pendingBarcodeScan, processConfirmedBarcode]);
+  }, [clearPendingBarcodeScan, isCatalogLoading, isResolvingBarcode, pendingBarcodeScan, processConfirmedBarcode]);
 
   const visibleProducts = useMemo(() => {
-    const query = search.toLowerCase().trim();
+    const query = normalizeSearchText(search);
 
     if (!query) {
       return [];
@@ -261,17 +271,10 @@ export function ProductSearch({
 
     return products
       .filter((product) => {
-        const matchName = product.name.toLowerCase().includes(query);
-        const matchBarcode = (product.barcode ?? "").toLowerCase().includes(query);
-        return matchName || matchBarcode;
+        return matchesSearchTokens(query, product.name, product.barcode ?? "");
       })
       .slice(0, 6);
   }, [products, search]);
-
-  const cartUnits = useMemo(
-    () => cart.reduce((sum, item) => sum + item.quantity, 0),
-    [cart],
-  );
 
   const mixedBreakdown = useMemo(
     () =>
@@ -289,32 +292,29 @@ export function ProductSearch({
     [mixedBreakdown],
   );
 
-  const effectiveCashDiscountPercent = useMemo(() => {
-    if (paymentMethod !== "cash") {
-      return 0;
-    }
-
-    const parsed = Number(cashDiscountPercent);
+  const effectiveDiscountPercent = useMemo(() => {
+    const parsed = Number(discountPercent);
 
     if (!Number.isFinite(parsed)) {
       return 0;
     }
 
     return Number(Math.min(100, Math.max(0, parsed)).toFixed(2));
-  }, [cashDiscountPercent, paymentMethod]);
+  }, [discountPercent]);
 
-  const cashDiscountAmount = useMemo(
-    () => Number(((total * effectiveCashDiscountPercent) / 100).toFixed(2)),
-    [effectiveCashDiscountPercent, total],
+  const discountAmount = useMemo(
+    () => Number(((total * effectiveDiscountPercent) / 100).toFixed(2)),
+    [effectiveDiscountPercent, total],
   );
 
   const totalToPay = useMemo(
-    () => Number(Math.max(total - cashDiscountAmount, 0).toFixed(2)),
-    [cashDiscountAmount, total],
+    () => Number(Math.max(total - discountAmount, 0).toFixed(2)),
+    [discountAmount, total],
   );
 
   const canCheckout =
     cart.length > 0 &&
+    cartUnits <= 100 &&
     (paymentMethod !== "mixed" ||
       (selectedMixedMethods.length >= 2 && Math.abs(mixedTotal - total) < 0.01));
 
@@ -342,9 +342,9 @@ export function ProductSearch({
     }
   };
 
-  const handleCashDiscountChange = (value: string) => {
+  const handleDiscountChange = (value: string) => {
     if (value === "") {
-      setCashDiscountPercent("");
+      setDiscountPercent("");
       return;
     }
 
@@ -354,7 +354,7 @@ export function ProductSearch({
       return;
     }
 
-    setCashDiscountPercent(String(Math.min(100, Math.max(0, parsed))));
+    setDiscountPercent(String(Math.min(100, Math.max(0, parsed))));
   };
 
   const handleCreateFromScan = useCallback(
@@ -390,13 +390,13 @@ export function ProductSearch({
       invoiceType,
       paymentMethod,
       paymentBreakdown: paymentMethod === "mixed" ? mixedBreakdown : undefined,
-      discountPercentage: effectiveCashDiscountPercent,
+      discountPercentage: effectiveDiscountPercent,
       printRequested: true,
     });
 
     setInvoiceType("consumer_final");
     setPaymentMethod("cash");
-    setCashDiscountPercent("0");
+    setDiscountPercent("0");
     setSelectedMixedMethods(["cash", "debit_card"]);
     setMixedAmounts(splitMixedAmounts(0, ["cash", "debit_card"]));
     setSearch("");
@@ -468,6 +468,17 @@ export function ProductSearch({
               </Button>
             </div>
 
+            {isCatalogLoading || isResolvingBarcode ? (
+              <div className="flex items-center gap-2 px-2 text-sm text-[var(--muted)]" role="status">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                {isResolvingBarcode ? "Buscando el código en el catálogo…" : "Preparando el catálogo para escanear…"}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 px-2 text-xs text-[var(--muted)]">
+                <ScanLine className="h-4 w-4" /> Lector listo
+              </div>
+            )}
+
             {search.trim() ? (
               <div className="rounded-[24px] border border-[var(--border)] bg-white/95 p-2">
                 {visibleProducts.length ? (
@@ -495,6 +506,8 @@ export function ProductSearch({
                       </button>
                     ))}
                   </div>
+                ) : isCatalogLoading || isResolvingBarcode ? (
+                  <div className="px-4 py-3 text-sm text-[var(--muted)]">Buscando productos…</div>
                 ) : (
                   <div className="rounded-[18px] border border-dashed border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--muted)]">
                     No se encontraron productos. Usá <span className="font-semibold text-[var(--foreground)]">Agregar ítem</span> para crear uno sin código de barras.
@@ -670,10 +683,10 @@ export function ProductSearch({
                     <span>Subtotal</span>
                     <span>{formatCurrency(total)}</span>
                   </div>
-                  {paymentMethod === "cash" && effectiveCashDiscountPercent > 0 ? (
+                  {effectiveDiscountPercent > 0 ? (
                     <div className="flex items-center justify-between text-[var(--primary-strong)]">
-                      <span>Descuento efectivo ({effectiveCashDiscountPercent}%)</span>
-                      <span>-{formatCurrency(cashDiscountAmount)}</span>
+                      <span>Descuento ({effectiveDiscountPercent}%)</span>
+                      <span>-{formatCurrency(discountAmount)}</span>
                     </div>
                   ) : null}
                   <div className="border-t border-[var(--border)] pt-3">
@@ -710,32 +723,30 @@ export function ProductSearch({
                 </p>
               </div>
 
-              {paymentMethod === "cash" ? (
-                <div className="space-y-3 rounded-[24px] border border-[var(--border)] bg-[var(--background)] p-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <Label htmlFor="cash-discount">Descuento efectivo</Label>
-                    <span className="text-sm font-semibold text-[var(--primary-strong)]">
-                      -{formatCurrency(cashDiscountAmount)}
-                    </span>
-                  </div>
-                  <div className="relative">
-                    <Input
-                      id="cash-discount"
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.01"
-                      value={cashDiscountPercent}
-                      onChange={(event) => handleCashDiscountChange(event.target.value)}
-                      onBlur={() => setCashDiscountPercent(String(effectiveCashDiscountPercent))}
-                      className="pr-10"
-                    />
-                    <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm font-semibold text-[var(--muted)]">
-                      %
-                    </span>
-                  </div>
+              <div className="space-y-3 rounded-[24px] border border-[var(--border)] bg-[var(--background)] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="sale-discount">Descuento de la venta</Label>
+                  <span className="text-sm font-semibold text-[var(--primary-strong)]">
+                    -{formatCurrency(discountAmount)}
+                  </span>
                 </div>
-              ) : null}
+                <div className="relative">
+                  <Input
+                    id="sale-discount"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={discountPercent}
+                    onChange={(event) => handleDiscountChange(event.target.value)}
+                    onBlur={() => setDiscountPercent(String(effectiveDiscountPercent))}
+                    className="pr-10"
+                  />
+                  <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm font-semibold text-[var(--muted)]">
+                    %
+                  </span>
+                </div>
+              </div>
 
               <div className="space-y-3">
                 <Label>Tipo de comprobante</Label>

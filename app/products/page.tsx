@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCreateProduct, useDeleteProduct, useProducts, useUpdateProduct } from "@/lib/hooks/use-products";
 import { type CreateProductInput, type Product } from "@/lib/api";
 import { useUsbBarcodeScanner } from "@/lib/hooks/use-usb-barcode-scanner";
+import { matchesSearchTokens } from "@/lib/utils";
 import { useStore } from "@/store/useStore";
 
 type ScannerProductModalState =
@@ -234,8 +235,6 @@ export default function ProductsPage() {
   }, [products]);
 
   const filteredProducts = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-
     return (products ?? []).filter((product) => {
       const category = product.category?.trim() || "general";
       const matchesCategory = categoryFilter === "all" || category === categoryFilter;
@@ -244,21 +243,18 @@ export default function ProductsPage() {
         return false;
       }
 
-      if (!normalizedSearch) {
+      if (!search.trim()) {
         return true;
       }
 
-      const searchable = [
+      return matchesSearchTokens(
+        search,
         product.name,
         product.barcode ?? "",
         product.supplier ?? "",
         category,
         categoryLabel(category),
-      ]
-        .join(" ")
-        .toLowerCase();
-
-      return searchable.includes(normalizedSearch);
+      );
     });
   }, [categoryFilter, products, search]);
 

@@ -74,6 +74,10 @@ function detailRow(label: string, value: string) {
     </div>`;
 }
 
+function sumPaymentTotals(totals: Record<string, number> | null | undefined) {
+  return Object.values(totals ?? {}).reduce((sum, value) => sum + Number(value ?? 0), 0);
+}
+
 export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure) {
   const paymentRows = Object.entries(closure.paymentTotals)
     .map(([method, amount]) =>
@@ -85,6 +89,9 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
       detailRow(PAYMENT_LABELS[method as keyof typeof PAYMENT_LABELS], formatTicketAmount(Number(amount))),
     )
     .join("");
+  const supplierExpensesTotal = sumPaymentTotals(closure.supplierPaymentTotals);
+  const cashAtClose = closure.openingCash - supplierExpensesTotal;
+  const totalCash = closure.salesTotal + cashAtClose;
 
   return `<!doctype html>
 <html lang="es">
@@ -101,6 +108,7 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
         background: #fff;
         color: #111;
         font-family: "Courier New", Courier, monospace;
+        font-weight: 700;
       }
       body { text-transform: uppercase; }
       .ticket {
@@ -204,11 +212,10 @@ export function buildCashRegisterClosureReceiptHtml(closure: CashRegisterClosure
       ${expenseRows}
 
       <div class="separator"></div>
-      ${detailRow("TOTAL DE CAJA", formatTicketAmount(closure.expectedCash))}
-      ${detailRow("CAJA AL CIERRE", formatTicketAmount(closure.actualCash ?? 0))}
+      ${detailRow("CAJA AL CIERRE", formatTicketAmount(cashAtClose))}
       <div class="row total-row">
-        <span class="label">DIFERENCIA</span>
-        <span class="value">${escapeHtml(formatTicketAmount(closure.difference ?? 0))}</span>
+        <span class="label">TOTAL</span>
+        <span class="value">${escapeHtml(formatTicketAmount(totalCash))}</span>
       </div>
     </main>
   </body>
@@ -280,9 +287,11 @@ export function downloadCashRegisterClosureReceiptPdf(closure: CashRegisterClosu
   });
 
   separator();
-  twoCol("TOTAL DE CAJA", formatTicketAmount(closure.expectedCash));
-  twoCol("CAJA AL CIERRE", formatTicketAmount(closure.actualCash ?? 0));
-  twoCol("DIFERENCIA", formatTicketAmount(closure.difference ?? 0), 9, true);
+  const supplierExpensesTotal = sumPaymentTotals(closure.supplierPaymentTotals);
+  const cashAtClose = closure.openingCash - supplierExpensesTotal;
+  const totalCash = closure.salesTotal + cashAtClose;
+  twoCol("CAJA AL CIERRE", formatTicketAmount(cashAtClose));
+  twoCol("TOTAL", formatTicketAmount(totalCash), 9, true);
 
   doc.save(`cierre-caja-${formatSessionCode(closure.id)}.pdf`);
 }

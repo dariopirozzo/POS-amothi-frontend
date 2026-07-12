@@ -7,6 +7,7 @@ import {
   deleteSale,
   getSaleDetail,
   getSales,
+  issueSaleFiscalTicket,
   retrySaleBilling,
   type CreateSaleInput,
   type SaleDetail,
@@ -72,6 +73,23 @@ export function useDeleteSale() {
       queryClient.invalidateQueries({ queryKey: ["analytics"] });
       queryClient.invalidateQueries({ queryKey: ["cash-register"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+
+export function useIssueSaleFiscalTicket() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (saleId: string) => issueSaleFiscalTicket(saleId),
+    onSuccess: (sale) => {
+      queryClient.invalidateQueries({ queryKey: ["sales"] });
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
+      queryClient.invalidateQueries({ queryKey: ["cash-register"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.setQueryData(["sales", "detail", sale.id], sale);
     },
   });
 }

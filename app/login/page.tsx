@@ -37,6 +37,16 @@ export default function LoginPage() {
   }, [nextPath, router]);
 
   useEffect(() => {
+    const reason = searchParams.get("reason");
+
+    if (reason !== "session-expired") {
+      return;
+    }
+
+    toast.error("Tu sesión venció. Volvé a ingresar para continuar.");
+  }, [searchParams]);
+
+  useEffect(() => {
     let isMounted = true;
 
     const loadBootstrapStatus = async () => {

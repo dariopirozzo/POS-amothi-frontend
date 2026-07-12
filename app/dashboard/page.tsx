@@ -1,7 +1,6 @@
 "use client";
 
 import { SalesLineChart } from "@/components/charts/sales-line-chart";
-import { TopProductsChart } from "@/components/charts/top-products-chart";
 import { AppShell } from "@/components/layout/app-shell";
 import {
   Card,
@@ -20,14 +19,11 @@ export default function DashboardPage() {
   const { data, isLoading, isError } = useDashboardAnalytics();
 
   return (
-    <AppShell title="Inicio" subtitle="Resumen en vivo de ventas, presión de stock y productos destacados">
+    <AppShell title="Inicio" subtitle="Resumen en vivo de ventas y presión de stock">
       {isLoading ? (
         <div className="space-y-4">
           <Skeleton className="h-64" />
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
-            <Skeleton className="h-[360px]" />
-            <Skeleton className="h-[360px]" />
-          </div>
+          <Skeleton className="h-[360px]" />
         </div>
       ) : null}
 
@@ -96,7 +92,7 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
 
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
+          <div className="grid gap-4">
             <Card className="bg-white/95">
               <CardHeader>
                 <CardDescription>Tendencia</CardDescription>
@@ -107,21 +103,6 @@ export default function DashboardPage() {
                   <SalesLineChart
                     labels={data.salesByDay.map((entry) => entry.day)}
                     values={data.salesByDay.map((entry) => entry.amount)}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-white/95">
-              <CardHeader>
-                <CardDescription>Destacados</CardDescription>
-                <CardTitle>Productos más vendidos</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="h-80">
-                  <TopProductsChart
-                    labels={data.topProducts.map((entry) => entry.product)}
-                    values={data.topProducts.map((entry) => entry.amount)}
                   />
                 </div>
               </CardContent>

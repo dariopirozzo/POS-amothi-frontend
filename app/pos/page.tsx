@@ -15,6 +15,8 @@ import { useCreateSale } from "@/lib/hooks/use-sales";
 import { getPendingQueuedSalesCount, queueOfflineSale } from "@/lib/offline/sales-queue";
 import { useStore } from "@/store/useStore";
 
+const MAX_SALE_UNITS = 100;
+
 export default function PosPage() {
   const { data: products, isLoading } = useProducts();
   const createSale = useCreateSale();
@@ -26,6 +28,7 @@ export default function PosPage() {
   const previewCleanupRef = useRef<(() => void) | null>(null);
   const receiptIframeRef = useRef<HTMLIFrameElement | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<{ url: string; fileName: string } | null>(null);
+  const cartUnits = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
   const productMap = useMemo(
     () => new Map((products ?? []).map((product) => [product.id, product])),
     [products],
@@ -75,6 +78,11 @@ export default function PosPage() {
   }, [cashRegisterOverview, openCashRegister]);
 
   const syncOrRejectCart = () => {
+    if (cartUnits > MAX_SALE_UNITS) {
+      toast.error(`La venta no puede superar ${MAX_SALE_UNITS} unidades en total.`);
+      return false;
+    }
+
     for (const item of cart) {
       const latest = productMap.get(item.product.id);
 
@@ -103,6 +111,11 @@ export default function PosPage() {
   };
 
   const handleAddProduct = async (productId: string) => {
+    if (cartUnits >= MAX_SALE_UNITS) {
+      toast.error(`Solo se permiten hasta ${MAX_SALE_UNITS} unidades por venta.`);
+      return;
+    }
+
     const latest = productMap.get(productId);
 
     if (!latest) {
@@ -112,12 +125,21 @@ export default function PosPage() {
 
     const cartItem = cart.find((item) => item.product.id === productId);
     const nextQuantity = (cartItem?.quantity ?? 0) + 1;
+    const currentOtherUnits = cartUnits - (cartItem?.quantity ?? 0);
+    const remainingUnits = Math.max(0, MAX_SALE_UNITS - currentOtherUnits);
 
-    if (latest.stock < nextQuantity) {
+    if (remainingUnits <= 0) {
+      toast.error(`Solo se permiten hasta ${MAX_SALE_UNITS} unidades por venta.`);
+      return;
+    }
+
+    if (latest.stock < nextQuantity || nextQuantity > remainingUnits) {
       toast.error(
-        latest.stock > 0
-          ? `${latest.name} solo tiene ${latest.stock} unidades disponibles.`
-          : `${latest.name} no tiene stock disponible.`,
+        nextQuantity > remainingUnits
+          ? `Solo se permiten hasta ${MAX_SALE_UNITS} unidades por venta.`
+          : latest.stock > 0
+            ? `${latest.name} solo tiene ${latest.stock} unidades disponibles.`
+            : `${latest.name} no tiene stock disponible.`,
       );
       return;
     }
@@ -141,10 +163,25 @@ export default function PosPage() {
       return;
     }
 
-    const nextQuantity = Math.max(1, Math.min(quantity, latest.stock));
+    const currentItem = cart.find((item) => item.product.id === productId);
+    const currentQuantity = currentItem?.quantity ?? 0;
+    const otherUnits = cartUnits - currentQuantity;
+    const maxAllowedQuantity = Math.max(0, Math.min(latest.stock, MAX_SALE_UNITS - otherUnits));
+    const nextQuantity = Math.max(1, Math.min(quantity, maxAllowedQuantity));
 
-    if (nextQuantity !== quantity) {
-      toast.error(`${latest.name} solo tiene ${latest.stock} unidades disponibles.`);
+    if (quantity > nextQuantity) {
+      if (maxAllowedQuantity <= 0) {
+        toast.error(`Solo se permiten hasta ${MAX_SALE_UNITS} unidades por venta.`);
+        return;
+      }
+
+      if (nextQuantity < quantity) {
+        toast.error(
+          nextQuantity === latest.stock
+            ? `${latest.name} solo tiene ${latest.stock} unidades disponibles.`
+            : `Solo se permiten hasta ${MAX_SALE_UNITS} unidades por venta.`,
+        );
+      }
     }
 
     updateQuantity(productId, nextQuantity);
@@ -185,6 +222,11 @@ export default function PosPage() {
     }
 
     if (!syncOrRejectCart()) {
+      return;
+    }
+
+    if (cartUnits > MAX_SALE_UNITS) {
+      toast.error(`La venta no puede superar ${MAX_SALE_UNITS} unidades en total.`);
       return;
     }
 
@@ -285,6 +327,8 @@ export default function PosPage() {
           products={products ?? []}
           cart={cart}
           total={cartTotal()}
+          cartUnits={cartUnits}
+          isCatalogLoading={isLoading}
           isSubmitting={createSale.isPending}
           onAddProduct={(product) => handleAddProduct(product.id)}
           onUpdateQuantity={handleUpdateQuantity}

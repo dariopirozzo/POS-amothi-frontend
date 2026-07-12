@@ -31,12 +31,10 @@ export function ProductCacheWarmupProvider({ children }: { children: React.React
 
     try {
       await queryClient.fetchQuery({
-        queryKey: ["products", "warmup"],
+        queryKey: ["products"],
         queryFn: () => getProducts(),
         staleTime: 60_000,
       });
-
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
     } catch {
       // Silent by design: this warmup should never block navigation or UI actions.
     } finally {

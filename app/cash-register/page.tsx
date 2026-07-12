@@ -83,6 +83,10 @@ function formatApiError(error: unknown, fallback: string) {
   return fallback;
 }
 
+function sumPaymentTotals(totals: Record<string, number> | null | undefined) {
+  return Object.values(totals ?? {}).reduce((sum, value) => sum + Number(value ?? 0), 0);
+}
+
 export default function CashRegisterPage() {
   const { data, isLoading, isError, error: overviewError } = useCashRegisterOverview();
   const { data: allClosures } = useCashRegisterClosures();
@@ -133,7 +137,7 @@ export default function CashRegisterPage() {
   const soldTotal = showData ? (rangeSummary.data?.salesTotal ?? 0) : 0;
   const openingTotal = showData ? (rangeSummary.data?.openingTotal ?? 0) : 0;
   const expenseTotal = showData ? (rangeSummary.data?.expenseTotal ?? 0) : 0;
-  const cashTotal = soldTotal + openingTotal - expenseTotal;
+  const cashTotal = showData ? (rangeSummary.data?.cashNet ?? 0) : 0;
 
   const closurePreviewUrl = useMemo(() => {
     if (!closureDetail.data) {
@@ -354,6 +358,9 @@ export default function CashRegisterPage() {
   };
 
   const salePreviewSrc = saleDetail.data?.fiscalInvoice?.pdfUrl || receiptPreview?.url || null;
+  const closureExpenseTotal = sumPaymentTotals(closureDetail.data?.supplierPaymentTotals);
+  const closureCashAtClose = (closureDetail.data?.openingCash ?? 0) - closureExpenseTotal;
+  const closureTotalCash = (closureDetail.data?.salesTotal ?? 0) + closureCashAtClose;
 
   return (
     <AppShell title="Gestión de Caja" subtitle="Visualizá ingresos, egresos e historial según el período seleccionado.">
@@ -373,7 +380,7 @@ export default function CashRegisterPage() {
         </div>
       ) : null}
 
-      {!isLoading ? (
+      {!isLoading && (!shouldQueryRange || !rangeSummary.isLoading) ? (
         <div className="space-y-5">
           <Card className="border-[var(--border)] bg-white/95">
             <CardContent className="p-4">
@@ -626,51 +633,55 @@ export default function CashRegisterPage() {
                             <TableHead>Abierta</TableHead>
                             <TableHead>Cerrada</TableHead>
                             <TableHead>Ventas</TableHead>
-                            <TableHead>Total de caja</TableHead>
-                            <TableHead>Diferencia</TableHead>
+                            <TableHead>Caja al cierre</TableHead>
+                            <TableHead>Total</TableHead>
                             <TableHead>Detalle</TableHead>
                             <TableHead className="text-right">Acciones</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {closuresForView.map((closure) => (
-                            <TableRow key={closure.id}>
-                              <TableCell>
-                                <Badge variant="outline">#{closure.id.slice(-4).toUpperCase()}</Badge>
-                              </TableCell>
-                              <TableCell>{formatDateTime(closure.openedAt)}</TableCell>
-                              <TableCell>{formatDateTime(closure.closedAt)}</TableCell>
-                              <TableCell>{formatCurrency(closure.salesTotal)}</TableCell>
-                              <TableCell>{formatCurrency(closure.expectedCash)}</TableCell>
-                              <TableCell>
-                                <span className={(closure.difference ?? 0) >= 0 ? "font-semibold text-[var(--primary-strong)]" : "font-semibold text-[var(--danger)]"}>
-                                  {formatCurrency(closure.difference ?? 0)}
-                                </span>
-                              </TableCell>
-                              <TableCell>
-                                <Button type="button" variant="outline" size="sm" onClick={() => setSelectedClosureId(closure.id)}>
-                                  Ver detalle
-                                </Button>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <Button
-                                  type="button"
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-9 w-9"
-                                  disabled={deleteClosure.isPending && deleteClosure.variables === closure.id}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    setClosureToDeleteId(closure.id);
-                                  }}
-                                  aria-label={`Eliminar cierre ${closure.id}`}
-                                  title="Eliminar cierre"
-                                >
-                                  <Trash2 className="h-4 w-4 text-[var(--danger)]" />
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          ))}
+                          {closuresForView.map((closure) => {
+                            const closureExpenseTotal = sumPaymentTotals(closure.supplierPaymentTotals);
+                            const closureCashAtClose = closure.openingCash - closureExpenseTotal;
+                            const closureTotalCash = closure.salesTotal + closureCashAtClose;
+
+                            return (
+                              <TableRow key={closure.id}>
+                                <TableCell>
+                                  <Badge variant="outline">#{closure.id.slice(-4).toUpperCase()}</Badge>
+                                </TableCell>
+                                <TableCell>{formatDateTime(closure.openedAt)}</TableCell>
+                                <TableCell>{formatDateTime(closure.closedAt)}</TableCell>
+                                <TableCell>{formatCurrency(closure.salesTotal)}</TableCell>
+                                <TableCell>{formatCurrency(closureCashAtClose)}</TableCell>
+                                <TableCell>
+                                  <span className="font-semibold text-[var(--foreground)]">{formatCurrency(closureTotalCash)}</span>
+                                </TableCell>
+                                <TableCell>
+                                  <Button type="button" variant="outline" size="sm" onClick={() => setSelectedClosureId(closure.id)}>
+                                    Ver detalle
+                                  </Button>
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  <Button
+                                    type="button"
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-9 w-9"
+                                    disabled={deleteClosure.isPending && deleteClosure.variables === closure.id}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setClosureToDeleteId(closure.id);
+                                    }}
+                                    aria-label={`Eliminar cierre ${closure.id}`}
+                                    title="Eliminar cierre"
+                                  >
+                                    <Trash2 className="h-4 w-4 text-[var(--danger)]" />
+                                  </Button>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
                         </TableBody>
                       </Table>
                     </div>
@@ -690,6 +701,13 @@ export default function CashRegisterPage() {
               </CardContent>
             </Card>
           ) : null}
+        </div>
+      ) : null}
+
+      {!isLoading && shouldQueryRange && rangeSummary.isLoading ? (
+        <div className="space-y-4" aria-label="Cargando resumen de caja">
+          <div className="grid gap-4 md:grid-cols-3"><Skeleton className="h-28" /><Skeleton className="h-28" /><Skeleton className="h-28" /></div>
+          <Skeleton className="h-96" />
         </div>
       ) : null}
 
@@ -834,9 +852,9 @@ export default function CashRegisterPage() {
                   <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Abierta por</span><span>{closureDetail.data?.openedBy?.name ?? "-"}</span></div>
                   <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Cerrada por</span><span>{closureDetail.data?.closedBy?.name ?? "-"}</span></div>
                   <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Total vendido</span><span>{formatCurrency(closureDetail.data?.salesTotal ?? 0)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Caja esperada</span><span>{formatCurrency(closureDetail.data?.expectedCash ?? 0)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Caja real</span><span>{formatCurrency(closureDetail.data?.actualCash ?? 0)}</span></div>
-                  <div className="flex items-center justify-between font-semibold"><span>Diferencia</span><span>{formatCurrency(closureDetail.data?.difference ?? 0)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Egresos</span><span>-{formatCurrency(closureExpenseTotal)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-[var(--muted)]">Caja al cierre</span><span>{formatCurrency(closureCashAtClose)}</span></div>
+                  <div className="flex items-center justify-between font-semibold"><span>Total</span><span>{formatCurrency(closureTotalCash)}</span></div>
                 </CardContent>
               </Card>
 

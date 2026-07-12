@@ -552,7 +552,7 @@ export async function downloadSaleReceiptPdf(sale: AnySale) {
   const estimatedHeight = Math.max(
     180,
     110 +
-      payload.items.length * 11 +
+      payload.items.length * 15 +
       payload.paymentBreakdown.length * 7 +
       (payload.discountAmount > 0 ? 7 : 0) +
       (payload.customer ? 14 : 0) +
@@ -718,7 +718,7 @@ export async function openSaleReceiptPdfPreview(sale: AnySale, options?: PrintSa
   const estimatedHeight = Math.max(
     180,
     110 +
-      payload.items.length * 11 +
+      payload.items.length * 15 +
       payload.paymentBreakdown.length * 7 +
       (payload.discountAmount > 0 ? 7 : 0) +
       (payload.customer ? 14 : 0) +
@@ -901,7 +901,7 @@ export async function createSaleReceiptPreview(sale: AnySale): Promise<SaleRecei
   const estimatedHeight = Math.max(
     180,
     110 +
-      payload.items.length * 11 +
+      payload.items.length * 15 +
       payload.paymentBreakdown.length * 7 +
       (payload.discountAmount > 0 ? 7 : 0) +
       (payload.customer ? 14 : 0) +

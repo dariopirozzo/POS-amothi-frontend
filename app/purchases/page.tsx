@@ -19,8 +19,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useDeleteSale, useRetrySaleBilling, useSaleDetail, useSales } from "@/lib/hooks/use-sales";
+import {
+  useDeleteSale,
+  useIssueSaleFiscalTicket,
+  useRetrySaleBilling,
+  useSaleDetail,
+  useSales,
+} from "@/lib/hooks/use-sales";
+import { useSettings } from "@/lib/hooks/use-settings";
 import { getSalesInsightsByRange } from "@/lib/api/analytics";
+import { buildArcaQrUrl } from "@/lib/printing/arca-qr";
 import {
   createSaleReceiptPreview,
   downloadSaleReceiptPdf,
@@ -56,7 +64,9 @@ const BILLING_BADGES = {
 
 export default function PurchasesPage() {
   const { data: sales, isLoading, isError } = useSales();
+  const { data: settings } = useSettings();
   const retryBilling = useRetrySaleBilling();
+  const issueFiscalTicket = useIssueSaleFiscalTicket();
   const deleteSale = useDeleteSale();
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const [fromDate, setFromDate] = useState(() => toDateInputValue(new Date()));
@@ -145,6 +155,23 @@ export default function PurchasesPage() {
     }
   };
 
+  const handleIssueFiscalTicket = async (saleId: string) => {
+    try {
+      const sale = await issueFiscalTicket.mutateAsync(saleId);
+
+      if (sale.billingStatus === "billed") {
+        toast.success("La venta se facturó y pasó a ticket fiscal.");
+        return;
+      }
+
+      toast.warning(sale.billingError ?? "La venta cambió a fiscal, pero la autorización quedó pendiente.");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "No se pudo facturar la venta como ticket fiscal.";
+      toast.error(message);
+    }
+  };
+
   const handleApplyFilter = () => {
     if (!fromDate || !toDate) {
       toast.error("Completá ambas fechas.");
@@ -171,6 +198,13 @@ export default function PurchasesPage() {
   };
 
   const salePreviewSrc = saleDetail.data?.fiscalInvoice?.pdfUrl || salePreview?.url || null;
+  const arcaInvoiceUrl = saleDetail.data
+    ? buildArcaQrUrl({
+        businessCuil: settings?.business.arcaCuil ?? null,
+        createdAt: saleDetail.data.createdAt,
+        fiscalInvoice: saleDetail.data.fiscalInvoice,
+      })
+    : null;
 
   return (
     <AppShell title="Historial de ventas" subtitle="Cada venta con tipo de comprobante, pagos y datos para impresión">
@@ -300,6 +334,21 @@ export default function PurchasesPage() {
                                 {retryBilling.isPending && retryBilling.variables === sale.id
                                   ? "Reintentando..."
                                   : "Retry"}
+                              </Button>
+                            ) : null}
+                            {sale.billingStatus === "not_applicable" ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={issueFiscalTicket.isPending && issueFiscalTicket.variables === sale.id}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void handleIssueFiscalTicket(sale.id);
+                                }}
+                              >
+                                {issueFiscalTicket.isPending && issueFiscalTicket.variables === sale.id
+                                  ? "Facturando..."
+                                  : "Facturar"}
                               </Button>
                             ) : null}
                           </div>
@@ -540,6 +589,24 @@ export default function PurchasesPage() {
                                 : "Retry"}
                             </Button>
                           ) : null}
+                          {saleDetail.data.billingStatus === "not_applicable" ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={
+                                issueFiscalTicket.isPending &&
+                                issueFiscalTicket.variables === saleDetail.data.id
+                              }
+                              onClick={() => {
+                                void handleIssueFiscalTicket(saleDetail.data.id);
+                              }}
+                            >
+                              {issueFiscalTicket.isPending &&
+                              issueFiscalTicket.variables === saleDetail.data.id
+                                ? "Facturando..."
+                                : "Facturar"}
+                            </Button>
+                          ) : null}
                         </div>
                       </div>
                       {saleDetail.data.fiscalInvoice ? (
@@ -639,11 +706,11 @@ export default function PurchasesPage() {
                         >
                           Descargar PDF
                         </Button>
-                        {saleDetail.data.fiscalInvoice?.pdfUrl ? (
+                        {arcaInvoiceUrl ? (
                           <Button
                             variant="ghost"
                             className="w-full"
-                            onClick={() => window.open(saleDetail.data.fiscalInvoice?.pdfUrl ?? "", "_blank")}
+                            onClick={() => window.open(arcaInvoiceUrl, "_blank", "noopener,noreferrer")}
                           >
                             Abrir PDF ARCA
                           </Button>

@@ -18,6 +18,10 @@ type BackendAuthSession = {
   user: BackendAuthUser;
 };
 
+type JwtClaims = {
+  exp?: number;
+};
+
 function isBrowser() {
   return typeof window !== "undefined";
 }
@@ -28,6 +32,40 @@ function emitAuthSessionChange() {
   }
 
   window.dispatchEvent(new Event(AUTH_SESSION_EVENT));
+}
+
+function readJwtClaims(token: string): JwtClaims | null {
+  const payload = token.split(".")[1];
+
+  if (!payload) {
+    return null;
+  }
+
+  try {
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    return JSON.parse(window.atob(padded)) as JwtClaims;
+  } catch {
+    return null;
+  }
+}
+
+export function isAuthTokenExpired(token: string, nowMs = Date.now()) {
+  if (!isBrowser()) {
+    return false;
+  }
+
+  const claims = readJwtClaims(token);
+  return typeof claims?.exp === "number" && claims.exp * 1000 <= nowMs;
+}
+
+export function getAuthTokenExpirationMs(token: string) {
+  if (!isBrowser()) {
+    return null;
+  }
+
+  const expiration = readJwtClaims(token)?.exp;
+  return typeof expiration === "number" ? expiration * 1000 : null;
 }
 
 export function normalizeAuthUser(user: BackendAuthUser): AuthUser {
@@ -60,7 +98,15 @@ export function getStoredAuthSession() {
   }
 
   try {
-    return JSON.parse(rawSession) as AuthSession;
+    const session = JSON.parse(rawSession) as AuthSession;
+
+    if (!session?.token || isAuthTokenExpired(session.token)) {
+      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      emitAuthSessionChange();
+      return null;
+    }
+
+    return session;
   } catch {
     window.localStorage.removeItem(AUTH_STORAGE_KEY);
     return null;

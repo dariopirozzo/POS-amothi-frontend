@@ -16,9 +16,10 @@ import { useStore } from "@/store/useStore";
 
 type TopNavbarProps = {
   title: string;
+  subtitle?: string;
 };
 
-export function TopNavbar({ title }: TopNavbarProps) {
+export function TopNavbar({ title, subtitle }: TopNavbarProps) {
   const { setMobileSidebarOpen } = useStore();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [isOffline, setIsOffline] = useState(false);
@@ -139,6 +140,7 @@ export function TopNavbar({ title }: TopNavbarProps) {
 
             <div className="min-w-0">
               <h1 className="truncate text-2xl font-semibold text-[var(--foreground)]">{title}</h1>
+              {subtitle ? <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">{subtitle}</p> : null}
             </div>
           </div>
 

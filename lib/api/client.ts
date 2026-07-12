@@ -1,8 +1,6 @@
 import {
   clearStoredAuthSession,
   getStoredAuthSession,
-  normalizeAuthSession,
-  setStoredAuthSession,
 } from "@/lib/auth/session";
 
 export class ApiError extends Error {
@@ -42,21 +40,7 @@ type RequestOptions = {
   timeoutMs?: number;
 };
 
-type BackendRefreshResponse = {
-  token?: string;
-  accessToken?: string;
-  user?: {
-    id?: string;
-    _id?: string;
-    name?: string;
-    email?: string;
-    role?: "admin" | "employee";
-    businessId?: string;
-    createdAt?: string;
-  };
-};
-
-let refreshSessionPromise: Promise<boolean> | null = null;
+let hasHandledExpiredSession = false;
 
 export function getApiBaseUrl() {
   const baseUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
@@ -68,112 +52,32 @@ export function getApiBaseUrl() {
   return baseUrl;
 }
 
-function getErrorText(errorBody: unknown) {
-  if (typeof errorBody === "string") {
-    return errorBody.toLowerCase();
+function handleExpiredSession() {
+  if (typeof window === "undefined" || hasHandledExpiredSession) {
+    return;
   }
 
-  if (typeof errorBody === "object" && errorBody !== null && "message" in errorBody) {
-    const message = (errorBody as { message?: unknown }).message;
+  hasHandledExpiredSession = true;
+  const currentPath = `${window.location.pathname}${window.location.search}`;
+  const isLoginRoute = window.location.pathname.startsWith("/login");
+  clearStoredAuthSession();
 
-    if (typeof message === "string") {
-      return message.toLowerCase();
-    }
+  if (!isLoginRoute) {
+    const nextParam = encodeURIComponent(currentPath || "/dashboard");
+    window.location.replace(`/login?next=${nextParam}&reason=session-expired`);
   }
-
-  return "";
-}
-
-function shouldTryTokenRefresh(status: number, errorBody: unknown) {
-  if (status === 401) {
-    return true;
-  }
-
-  if (status !== 400) {
-    return false;
-  }
-
-  const errorText = getErrorText(errorBody);
-
-  return (
-    errorText.includes("token") ||
-    errorText.includes("jwt") ||
-    errorText.includes("expired") ||
-    errorText.includes("expirad") ||
-    errorText.includes("unauthorized") ||
-    errorText.includes("sesion")
-  );
-}
-
-async function tryRefreshSession(baseUrl: string) {
-  if (refreshSessionPromise) {
-    return refreshSessionPromise;
-  }
-
-  refreshSessionPromise = (async () => {
-    try {
-      const normalizedBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-      const refreshCandidates = ["/auth/refresh", "/auth/refresh-token"];
-
-      for (const path of refreshCandidates) {
-        const response = await fetch(`${normalizedBase}${path}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          credentials: "include",
-          cache: "no-store",
-        });
-
-        if (!response.ok) {
-          continue;
-        }
-
-        let payload: BackendRefreshResponse | null = null;
-
-        try {
-          payload = (await response.json()) as BackendRefreshResponse;
-        } catch {
-          payload = null;
-        }
-
-        const token = payload?.token ?? payload?.accessToken;
-        const currentSession = getStoredAuthSession();
-
-        if (!token || !currentSession) {
-          continue;
-        }
-
-        const normalizedSession = normalizeAuthSession({
-          token,
-          user: payload?.user ?? currentSession.user,
-        });
-        setStoredAuthSession(normalizedSession);
-        return true;
-      }
-    } catch {
-      return false;
-    } finally {
-      refreshSessionPromise = null;
-    }
-
-    return false;
-  })();
-
-  return refreshSessionPromise;
 }
 
 export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  return apiRequestInternal<T>(path, options, false);
+  return apiRequestInternal<T>(path, options);
 }
 
 async function apiRequestInternal<T>(
   path: string,
   options: RequestOptions,
-  hasRetriedAfterRefresh: boolean,
 ): Promise<T> {
   const baseUrl = getApiBaseUrl();
   const normalizedBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
@@ -245,18 +149,8 @@ async function apiRequestInternal<T>(
       errorBody = await response.text();
     }
 
-    if (
-      options.auth !== false &&
-      !hasRetriedAfterRefresh &&
-      shouldTryTokenRefresh(response.status, errorBody)
-    ) {
-      const refreshed = await tryRefreshSession(baseUrl);
-
-      if (refreshed) {
-        return apiRequestInternal<T>(path, options, true);
-      }
-
-      clearStoredAuthSession();
+    if (options.auth !== false && response.status === 401) {
+      handleExpiredSession();
     }
 
     throw new ApiError(getErrorMessage(path, response.status, errorBody), response.status, errorBody);

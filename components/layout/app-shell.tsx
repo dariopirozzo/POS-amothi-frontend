@@ -6,7 +6,12 @@ import { useEffect, useState } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { TopNavbar } from "@/components/layout/top-navbar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getStoredAuthSession, subscribeToAuthSession } from "@/lib/auth/session";
+import {
+  clearStoredAuthSession,
+  getAuthTokenExpirationMs,
+  getStoredAuthSession,
+  subscribeToAuthSession,
+} from "@/lib/auth/session";
 import { useCashRegisterOverview } from "@/lib/hooks/use-cash-register";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store/useStore";
@@ -18,7 +23,7 @@ type AppShellProps = {
   className?: string;
 };
 
-export function AppShell({ title, children, className }: AppShellProps) {
+export function AppShell({ title, subtitle, children, className }: AppShellProps) {
   const { mobileSidebarOpen, setMobileSidebarOpen } = useStore();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const cashRegisterOverview = useCashRegisterOverview(isAuthenticated === true);
@@ -26,13 +31,39 @@ export function AppShell({ title, children, className }: AppShellProps) {
   const pathname = usePathname();
 
   useEffect(() => {
+    let expirationTimer: number | null = null;
+
     const syncSession = () => {
-      setIsAuthenticated(Boolean(getStoredAuthSession()?.token));
+      const session = getStoredAuthSession();
+      setIsAuthenticated(Boolean(session?.token));
+
+      if (expirationTimer) {
+        window.clearTimeout(expirationTimer);
+        expirationTimer = null;
+      }
+
+      const expiresAt = session?.token ? getAuthTokenExpirationMs(session.token) : null;
+      if (expiresAt) {
+        expirationTimer = window.setTimeout(() => {
+          const currentPath = `${window.location.pathname}${window.location.search}`;
+          clearStoredAuthSession();
+          window.location.replace(
+            `/login?next=${encodeURIComponent(currentPath || "/dashboard")}&reason=session-expired`,
+          );
+        }, Math.max(0, expiresAt - Date.now()));
+      }
     };
 
     syncSession();
 
-    return subscribeToAuthSession(syncSession);
+    const unsubscribe = subscribeToAuthSession(syncSession);
+
+    return () => {
+      if (expirationTimer) {
+        window.clearTimeout(expirationTimer);
+      }
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -120,7 +151,7 @@ export function AppShell({ title, children, className }: AppShellProps) {
         ) : null}
 
         <div className="min-w-0 lg:py-4 lg:pr-4">
-          <TopNavbar title={title} />
+          <TopNavbar title={title} subtitle={subtitle} />
           <main className={cn("min-w-0 px-4 pb-8 pt-4 md:px-6 lg:px-2 lg:pb-10", className)}>{children}</main>
         </div>
       </div>

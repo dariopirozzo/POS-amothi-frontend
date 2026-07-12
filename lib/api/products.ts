@@ -22,7 +22,13 @@ type ProductListResponse =
   | BackendProduct[]
   | {
       items?: BackendProduct[];
+      total?: number;
+      page?: number;
+      limit?: number;
+      totalPages?: number;
     };
+
+const PRODUCTS_PAGE_SIZE = 500;
 
 function mapProduct(product: BackendProduct): Product {
   return {
@@ -54,12 +60,35 @@ function toBackendProductPayload(payload: CreateProductInput) {
 
 export async function getProducts(signal?: AbortSignal) {
   try {
-    const response = await apiRequest<ProductListResponse>("/products?limit=1000", {
-      signal,
-    });
+    const allItems: BackendProduct[] = [];
+    let page = 1;
+    let totalPages = 1;
 
-    const items = Array.isArray(response) ? response : response.items ?? [];
-    const mapped = items.map(mapProduct);
+    while (page <= totalPages) {
+      const response = await apiRequest<ProductListResponse>(
+        `/products?page=${page}&limit=${PRODUCTS_PAGE_SIZE}`,
+        {
+          signal,
+        },
+      );
+
+      const items = Array.isArray(response) ? response : response.items ?? [];
+      allItems.push(...items);
+
+      if (Array.isArray(response)) {
+        break;
+      }
+
+      totalPages =
+        typeof response.totalPages === "number" && response.totalPages > 0
+          ? response.totalPages
+          : items.length < PRODUCTS_PAGE_SIZE
+            ? page
+            : page + 1;
+      page += 1;
+    }
+
+    const mapped = allItems.map(mapProduct);
     cacheProductsLocally(mapped);
     return mapped;
   } catch (error) {
@@ -70,6 +99,19 @@ export async function getProducts(signal?: AbortSignal) {
 
     throw error;
   }
+}
+
+export async function getProductByBarcode(barcode: string, signal?: AbortSignal) {
+  const normalized = barcode.trim().replace(/\s+/g, "");
+  const response = await apiRequest<ProductListResponse>(
+    `/products?limit=10&search=${encodeURIComponent(normalized)}`,
+    { signal },
+  );
+  const items = Array.isArray(response) ? response : response.items ?? [];
+  const match = items.find(
+    (product) => product.barcode?.trim().replace(/\s+/g, "").toLowerCase() === normalized.toLowerCase(),
+  );
+  return match ? mapProduct(match) : null;
 }
 
 export async function createProduct(payload: CreateProductInput) {
