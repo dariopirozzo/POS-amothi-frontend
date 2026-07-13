@@ -1,10 +1,5 @@
-import { Skeleton } from "@/components/ui/skeleton";
+import { LoadingState } from "@/components/ui/spinner";
 
 export default function LoadingPurchases() {
-  return (
-    <div className="space-y-4 p-4 md:p-6">
-      <Skeleton className="h-10 w-48" />
-      <Skeleton className="h-80 max-w-3xl" />
-    </div>
-  );
+  return <LoadingState label="Cargando las ventas..." />;
 }

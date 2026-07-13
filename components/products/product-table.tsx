@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Pencil, Trash2 } from "lucide-react";
+import { Boxes, Pencil, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,12 +39,20 @@ export function ProductTable({ products, onDelete }: ProductTableProps) {
   };
 
   return (
-    <Card className="bg-white/95">
+    <Card className="border-[#e5dff6] bg-white/95">
       <CardHeader className="pb-3">
-        <CardTitle>Lista de productos</CardTitle>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eee7ff] text-[#7156b8]">
+              <Boxes className="h-5 w-5" />
+            </span>
+            <CardTitle>Lista de productos</CardTitle>
+          </div>
+          <Badge variant="outline" tooltip="Cantidad de productos que coinciden con la búsqueda y los filtros actuales.">{products.length} resultados</Badge>
+        </div>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto rounded-2xl border border-[var(--border)]">
           <Table>
             <TableHeader>
               <TableRow>
@@ -75,18 +83,18 @@ export function ProductTable({ products, onDelete }: ProductTableProps) {
                     </TableCell>
                     <TableCell>
                       {product.barcode ? (
-                        <Badge variant="outline">{product.barcode}</Badge>
+                        <Badge variant="outline" tooltip="Código de barras utilizado para identificar y escanear este producto.">{product.barcode}</Badge>
                       ) : (
-                        <Badge variant="secondary">Ítem manual</Badge>
+                        <Badge variant="secondary" tooltip="Este producto no tiene código de barras y se agrega mediante búsqueda o carga manual.">Ítem manual</Badge>
                       )}
                     </TableCell>
                     <TableCell>{formatCurrency(product.price)}</TableCell>
                     <TableCell>{formatCurrency(product.cost)}</TableCell>
                     <TableCell>
                       {lowStock ? (
-                        <Badge variant="warning">{product.stock}</Badge>
+                        <Badge variant="warning" tooltip={`Quedan ${product.stock} unidades, por debajo del mínimo configurado de ${product.minimumStock ?? 10}.`}>{product.stock}</Badge>
                       ) : (
-                        <Badge variant="default">{product.stock}</Badge>
+                        <Badge variant="default" tooltip={`Stock disponible: ${product.stock} unidades.`}>{product.stock}</Badge>
                       )}
                     </TableCell>
                     <TableCell>{margin.toFixed(1)}%</TableCell>

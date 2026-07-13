@@ -4,8 +4,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Sidebar } from "@/components/layout/sidebar";
-import { TopNavbar } from "@/components/layout/top-navbar";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TopNavbar, type AppHeaderVariant } from "@/components/layout/top-navbar";
+import { LoadingState } from "@/components/ui/spinner";
 import {
   clearStoredAuthSession,
   getAuthTokenExpirationMs,
@@ -21,9 +21,20 @@ type AppShellProps = {
   subtitle?: string;
   children: React.ReactNode;
   className?: string;
+  headerVariant?: AppHeaderVariant;
+  headerBadge?: string;
+  headerBadgeTooltip?: string;
 };
 
-export function AppShell({ title, subtitle, children, className }: AppShellProps) {
+export function AppShell({
+  title,
+  subtitle,
+  children,
+  className,
+  headerVariant = "default",
+  headerBadge,
+  headerBadgeTooltip,
+}: AppShellProps) {
   const { mobileSidebarOpen, setMobileSidebarOpen } = useStore();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const cashRegisterOverview = useCashRegisterOverview(isAuthenticated === true);
@@ -116,14 +127,8 @@ export function AppShell({ title, subtitle, children, className }: AppShellProps
 
   if (isAuthenticated === null) {
     return (
-      <div className="min-h-screen p-4 lg:p-6">
-        <div className="grid gap-4 lg:grid-cols-[288px_minmax(0,1fr)]">
-          <Skeleton className="hidden h-[calc(100vh-3rem)] lg:block" />
-          <div className="space-y-4">
-            <Skeleton className="h-28 w-full" />
-            <Skeleton className="h-[70vh] w-full" />
-          </div>
-        </div>
+      <div className="flex min-h-screen items-center justify-center">
+        <LoadingState label="Preparando tu espacio de trabajo..." />
       </div>
     );
   }
@@ -134,9 +139,9 @@ export function AppShell({ title, subtitle, children, className }: AppShellProps
 
   return (
     <div className="min-h-screen overflow-x-hidden">
-      <div className="mx-auto min-h-screen w-full max-w-[1800px] lg:grid lg:grid-cols-[288px_minmax(0,1fr)] lg:gap-4 lg:p-4">
+      <div className="mx-auto min-h-screen w-full max-w-[1760px] lg:grid lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-5 lg:p-5">
         <div className="hidden lg:block">
-          <div className="sticky top-4 h-[calc(100vh-2rem)]">
+          <div className="sticky top-5 h-[calc(100vh-2.5rem)]">
             <Sidebar />
           </div>
         </div>
@@ -151,8 +156,14 @@ export function AppShell({ title, subtitle, children, className }: AppShellProps
         ) : null}
 
         <div className="min-w-0 lg:py-4 lg:pr-4">
-          <TopNavbar title={title} subtitle={subtitle} />
-          <main className={cn("min-w-0 px-4 pb-8 pt-4 md:px-6 lg:px-2 lg:pb-10", className)}>{children}</main>
+          <TopNavbar
+            title={title}
+            subtitle={subtitle}
+            variant={headerVariant}
+            badge={headerBadge}
+            badgeTooltip={headerBadgeTooltip}
+          />
+          <main className={cn("min-w-0 px-4 pb-8 pt-5 md:px-6 lg:px-1 lg:pb-10", className)}>{children}</main>
         </div>
       </div>
     </div>

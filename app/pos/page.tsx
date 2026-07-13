@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import { ProductSearch } from "@/components/pos/product-search";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card } from "@/components/ui/card";
+import { LoadingState } from "@/components/ui/spinner";
 import { ApiError, type InvoiceType, type PaymentAllocation, type PaymentMethod } from "@/lib/api";
 import { useCashRegisterOverview, useOpenCashRegister } from "@/lib/hooks/use-cash-register";
 import { createSaleReceiptPreview, downloadSaleReceiptPdf } from "@/lib/printing/sale-receipt";
@@ -319,9 +320,15 @@ export default function PosPage() {
   };
 
   return (
-    <AppShell title="POS" subtitle="Un flujo de caja para escanear, facturar y cobrar">
+    <AppShell
+      title="Nueva venta"
+      subtitle="Escaneá productos, elegí el medio de pago y completá la operación"
+      headerVariant="sale"
+      headerBadge={`${cartUnits} ${cartUnits === 1 ? "unidad" : "unidades"}`}
+      headerBadgeTooltip="Cantidad total de unidades agregadas a la venta actual, sumando las cantidades de todos los productos."
+    >
       {isLoading ? (
-        <Skeleton className="h-[760px]" />
+        <Card><LoadingState label="Preparando el punto de venta..." /></Card>
       ) : (
         <ProductSearch
           products={products ?? []}
@@ -340,8 +347,8 @@ export default function PosPage() {
       )}
 
       {receiptPreview ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#102724]/65 p-4 backdrop-blur-sm">
+          <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-white/70 bg-white shadow-[0_36px_90px_-32px_rgba(16,39,36,0.55)]">
             <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
               <p className="text-sm font-semibold text-[var(--foreground)]">Vista previa de ticket</p>
               <div className="flex items-center gap-2">

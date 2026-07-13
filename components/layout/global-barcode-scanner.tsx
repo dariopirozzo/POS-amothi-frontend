@@ -27,7 +27,7 @@ export function GlobalBarcodeScanner() {
       queuePendingBarcodeScan(code);
 
       if (pathname !== "/pos") {
-        toast.message(`Codigo detectado: ${code}. Abriendo POS...`);
+        toast.message(`Código detectado: ${code}. Abriendo el punto de venta...`);
         router.push("/pos");
       }
     },

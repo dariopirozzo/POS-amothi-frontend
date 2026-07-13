@@ -50,7 +50,7 @@ export function CartPanel({
             <CardDescription>Checkout</CardDescription>
             <CardTitle className="text-3xl">Cart</CardTitle>
           </div>
-          <Badge variant="secondary">{itemCount} items</Badge>
+          <Badge variant="secondary" tooltip="Cantidad total de unidades agregadas al carrito actual.">{itemCount} items</Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-5">

@@ -37,7 +37,13 @@ export default function EditProductPage() {
   const isLoadingProduct = isLoading || (!products && !isError);
 
   return (
-    <AppShell title="Editar producto" subtitle="Actualizá datos del catálogo y ajustá stock al inventario">
+    <AppShell
+      title="Editar producto"
+      subtitle="Actualizá datos del catálogo y ajustá stock al inventario"
+      headerVariant="products"
+      headerBadge="Edición"
+      headerBadgeTooltip="Estás modificando los datos de un producto existente del catálogo."
+    >
       {isLoadingProduct ? (
         <Card>
           <CardContent className="space-y-4 p-6">

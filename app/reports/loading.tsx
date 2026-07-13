@@ -1,11 +1,5 @@
-import { Skeleton } from "@/components/ui/skeleton";
+import { LoadingState } from "@/components/ui/spinner";
 
 export default function LoadingReports() {
-  return (
-    <div className="grid gap-4 p-4 md:p-6 lg:grid-cols-2">
-      <Skeleton className="h-80" />
-      <Skeleton className="h-80" />
-      <Skeleton className="h-80 lg:col-span-2" />
-    </div>
-  );
+  return <LoadingState label="Preparando los reportes..." />;
 }

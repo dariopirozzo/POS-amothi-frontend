@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { NotificationsMenu } from "@/components/layout/notifications-menu";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { AuthSession } from "@/lib/api/types";
 import { clearStoredAuthSession, getStoredAuthSession, subscribeToAuthSession } from "@/lib/auth/session";
 import { useCashRegisterOverview } from "@/lib/hooks/use-cash-register";
@@ -14,12 +15,42 @@ import { useOfflineQueueStatus } from "@/lib/hooks/use-offline-sync";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store/useStore";
 
+export type AppHeaderVariant =
+  | "default"
+  | "sale"
+  | "products"
+  | "customers"
+  | "sales"
+  | "cash"
+  | "settings";
+
 type TopNavbarProps = {
   title: string;
   subtitle?: string;
+  variant?: AppHeaderVariant;
+  badge?: string;
+  badgeTooltip?: string;
 };
 
-export function TopNavbar({ title, subtitle }: TopNavbarProps) {
+const HEADER_BACKGROUNDS: Record<Exclude<AppHeaderVariant, "default">, string> = {
+  sale: "bg-[linear-gradient(120deg,#126f64_0%,#218f81_62%,#4db5a7_100%)]",
+  products: "bg-[linear-gradient(120deg,#126f64_0%,#218f81_62%,#4db5a7_100%)]",
+  customers: "bg-[linear-gradient(120deg,#126f64_0%,#218f81_62%,#4db5a7_100%)]",
+  sales: "bg-[linear-gradient(120deg,#126f64_0%,#218f81_62%,#4db5a7_100%)]",
+  cash: "bg-[linear-gradient(120deg,#126f64_0%,#218f81_62%,#4db5a7_100%)]",
+  settings: "bg-[linear-gradient(120deg,#126f64_0%,#218f81_62%,#4db5a7_100%)]",
+};
+
+const HEADER_BADGES: Record<Exclude<AppHeaderVariant, "default">, string> = {
+  sale: "border-[#ffd18a] bg-[#f5a623] text-[#4d2b00]",
+  products: "border-[#f5d89a] bg-[#f6c85f] text-[#4b3400]",
+  customers: "border-[#bfe8ff] bg-[#dff4ff] text-[#174e76]",
+  sales: "border-[#ffd4b9] bg-[#fff0e6] text-[#743416]",
+  cash: "border-[#bdebd9] bg-[#dff7ee] text-[#174f3e]",
+  settings: "border-[#dce3ee] bg-[#f2f5fa] text-[#3f4b63]",
+};
+
+export function TopNavbar({ title, subtitle, variant = "default", badge, badgeTooltip }: TopNavbarProps) {
   const { setMobileSidebarOpen } = useStore();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [isOffline, setIsOffline] = useState(false);
@@ -27,6 +58,7 @@ export function TopNavbar({ title, subtitle }: TopNavbarProps) {
   const offlineQueue = useOfflineQueueStatus();
   const router = useRouter();
   const isSyncingOfflineSales = !isOffline && (offlineQueue.data?.pendingCount ?? 0) > 0;
+  const isColorHeader = variant !== "default";
 
   const completeLogout = () => {
     clearStoredAuthSession();
@@ -124,14 +156,28 @@ export function TopNavbar({ title, subtitle }: TopNavbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-20 px-4 pt-4 lg:px-2 lg:pt-0">
-      <div className="rounded-[30px] border border-[var(--border)] bg-white/95 p-4 shadow-[0_20px_40px_-34px_rgba(28,39,39,0.32)] backdrop-blur">
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+    <header className="sticky top-0 z-20 px-4 pt-4 lg:px-1 lg:pt-0">
+      <div
+        className={cn(
+          "relative overflow-hidden rounded-3xl p-4 shadow-[var(--shadow-lg)] backdrop-blur-xl md:px-5",
+          isColorHeader
+            ? cn("border border-white/20 ring-1 ring-white/15", HEADER_BACKGROUNDS[variant])
+            : "border border-white/80 bg-white/88 ring-1 ring-[var(--border)]/70",
+        )}
+      >
+        {isColorHeader ? (
+          <>
+            <div className="pointer-events-none absolute -right-10 -top-24 h-64 w-64 rounded-full border-[46px] border-white/10" />
+            <div className="pointer-events-none absolute bottom-0 left-[48%] h-28 w-28 translate-y-20 rounded-full bg-white/10" />
+          </>
+        ) : null}
+
+        <div className="relative flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex min-w-0 items-start gap-3">
             <Button
               variant="outline"
               size="icon"
-              className="lg:hidden"
+              className={cn("lg:hidden", isColorHeader && "border-white/30 bg-white/95")}
               onClick={() => setMobileSidebarOpen(true)}
               aria-label="Abrir navegación"
             >
@@ -139,28 +185,54 @@ export function TopNavbar({ title, subtitle }: TopNavbarProps) {
             </Button>
 
             <div className="min-w-0">
-              <h1 className="truncate text-2xl font-semibold text-[var(--foreground)]">{title}</h1>
-              {subtitle ? <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">{subtitle}</p> : null}
+              <div className="flex flex-wrap items-center gap-3">
+                <h1
+                  className={cn(
+                    "truncate font-[family-name:var(--font-brand)] text-2xl font-semibold tracking-tight",
+                    isColorHeader ? "text-white" : "text-[var(--foreground)]",
+                  )}
+                >
+                  {title}
+                </h1>
+                {badge ? (
+                  <Tooltip content={badgeTooltip ?? `Indicador de ${title.toLowerCase()}: ${badge}`}>
+                    <span className={cn(
+                      "inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold shadow-[0_10px_24px_-14px_rgba(38,43,62,0.7)]",
+                      isColorHeader ? HEADER_BADGES[variant] : "border-[var(--border)] bg-white text-[var(--secondary)]",
+                    )}>
+                      {badge}
+                    </span>
+                  </Tooltip>
+                ) : null}
+              </div>
+              {subtitle ? (
+                <p className={cn("mt-1 line-clamp-2 text-sm", isColorHeader ? "text-white/80" : "text-[var(--muted)]")}>
+                  {subtitle}
+                </p>
+              ) : null}
             </div>
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
             {isSyncingOfflineSales ? (
-              <span className="inline-flex items-center gap-2 rounded-full border border-[rgba(0,191,165,0.35)] bg-[rgba(0,191,165,0.12)] px-3 py-1 text-xs font-medium text-[var(--primary-strong)]">
+              <Tooltip content="Hay ventas guardadas localmente que se están enviando al servidor."><span className="inline-flex items-center gap-2 rounded-full border border-[rgba(0,191,165,0.35)] bg-[rgba(0,191,165,0.12)] px-3 py-1 text-xs font-medium text-[var(--primary-strong)]">
                 <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
                 Sincronizando
-              </span>
+              </span></Tooltip>
             ) : null}
             {isOffline ? (
-              <span className="inline-flex items-center rounded-full border border-[rgba(255,179,0,0.35)] bg-[rgba(255,179,0,0.12)] px-3 py-1 text-xs font-medium text-[#7A5200]">
+              <Tooltip content="La aplicación no tiene conexión. Las ventas compatibles se guardarán localmente para sincronizarlas después."><span className="inline-flex items-center rounded-full border border-[rgba(255,179,0,0.35)] bg-[rgba(255,179,0,0.12)] px-3 py-1 text-xs font-medium text-[#7A5200]">
                 Sin conexión
-              </span>
+              </span></Tooltip>
             ) : null}
             <NotificationsMenu />
 
             {session ? (
-              <div className="flex min-w-0 items-center gap-3 rounded-[24px] border border-[var(--border)] bg-white/82 px-3 py-2">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary-strong)] text-sm font-semibold text-white">
+              <div className={cn(
+                "flex min-w-0 items-center gap-3 rounded-2xl border px-2.5 py-2 shadow-[var(--shadow-sm)]",
+                isColorHeader ? "border-white/30 bg-white/95" : "border-[var(--border)] bg-white/85",
+              )}>
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-sm font-bold text-[var(--primary-strong)]">
                   {initials}
                 </div>
                 <div className="hidden min-w-0 sm:block">

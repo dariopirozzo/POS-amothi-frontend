@@ -22,13 +22,13 @@ export default function Error({
           Amothi
         </p>
         <h2 className="mt-4 text-3xl font-semibold text-[var(--foreground)]">
-          Something went wrong
+          Algo no salió como esperábamos
         </h2>
         <p className="mx-auto mt-3 max-w-md text-sm text-[var(--muted)]">
-          The application hit an unexpected error while loading this screen.
+          No pudimos cargar esta pantalla. Podés volver a intentarlo sin perder tu sesión.
         </p>
         <Button className="mt-6" onClick={() => reset()}>
-          Try again
+          Volver a intentar
         </Button>
       </div>
     </div>

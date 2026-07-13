@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     default: "Amothi",
     template: "%s | Amothi",
   },
-  description: "Amothi is a modern retail operating system for small stores.",
+  description: "Gestión simple y profesional para Amothi.",
   manifest: "/manifest.json",
   icons: {
     icon: "/favicon.png",
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#00BFA5",
+  themeColor: "#62BBAE",
 };
 
 export default function RootLayout({
@@ -43,7 +43,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="es-AR">
       <body className={`${inter.variable} ${brandFont.variable} antialiased`}>
         <AppProviders>{children}</AppProviders>
       </body>

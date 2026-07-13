@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Filter, ScanBarcode, Search, TriangleAlert, X } from "lucide-react";
+import { Boxes, Filter, PackagePlus, ScanBarcode, Search, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
@@ -102,7 +102,10 @@ export default function ProductsPage() {
   const lowStockProducts = useMemo(
     () =>
       (products ?? [])
-        .filter((product) => product.stock < (product.minimumStock ?? 0))
+        .filter(
+          (product) =>
+            product.stock <= 0 || product.stock < (product.minimumStock ?? 0),
+        )
         .sort((a, b) => {
           const shortageA = Math.max((a.minimumStock ?? 0) - a.stock, 0);
           const shortageB = Math.max((b.minimumStock ?? 0) - b.stock, 0);
@@ -259,18 +262,31 @@ export default function ProductsPage() {
   }, [categoryFilter, products, search]);
 
   return (
-    <AppShell title="Productos" subtitle="Catálogo y control de stock en una sola lista">
+    <AppShell
+      title="Productos"
+      subtitle="Catálogo, precios y control de stock en una sola vista"
+      headerVariant="products"
+      headerBadge={`${products?.length ?? 0} productos`}
+      headerBadgeTooltip="Cantidad total de productos disponibles en el catálogo, sin considerar los filtros de la lista."
+    >
       <div className="space-y-4">
-        <Card className="overflow-hidden bg-white/95">
+        <Card className="overflow-hidden border-[#eadcae] bg-[linear-gradient(145deg,#fffdf7,#fff8e7)]">
           <CardHeader className="relative pb-4">
-            <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,#455A64_0%,#00BFA5_50%,#FFB300_100%)]" />
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <CardDescription>Atención</CardDescription>
-                <CardTitle className="text-3xl">Qué necesita atención</CardTitle>
+              <div className="flex items-start gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#fff0c9] text-[#a96c08]">
+                  <TriangleAlert className="h-5 w-5" />
+                </span>
+                <div>
+                  <CardDescription>Control de inventario</CardDescription>
+                  <CardTitle className="mt-1 text-xl">Productos que necesitan atención</CardTitle>
+                  <p className="mt-2 text-sm text-[var(--muted)]">
+                    {lowStockProducts.length} con stock bajo · {outOfStockProducts.length} sin stock
+                  </p>
+                </div>
               </div>
-              <Button asChild>
-                <Link href="/products/new">Agregar producto</Link>
+              <Button asChild className="bg-[#6552ad] hover:bg-[#554498]">
+                <Link href="/products/new"><PackagePlus className="h-4 w-4" />Agregar producto</Link>
               </Button>
             </div>
           </CardHeader>
@@ -289,7 +305,7 @@ export default function ProductsPage() {
                     variant={attentionTab === "warning" ? "default" : "outline"}
                     onClick={() => setAttentionTab("warning")}
                   >
-                    Alerta ({warningProducts.length})
+                    Stock bajo ({warningProducts.length})
                   </Button>
                   <Button
                     type="button"
@@ -352,7 +368,7 @@ export default function ProductsPage() {
                 ) : (
                   <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-white/70 p-4 text-sm text-[var(--muted)]">
                     {attentionTab === "warning"
-                      ? "No hay productos en warning que coincidan con la búsqueda."
+                      ? "No hay productos con stock bajo que coincidan con la búsqueda."
                       : "No hay productos sin stock que coincidan con la búsqueda."}
                   </div>
                 )}
@@ -369,12 +385,17 @@ export default function ProductsPage() {
 
         {products ? (
           <>
-            <Card className="bg-white/95">
+            <Card className="border-[#e5dff6] bg-[linear-gradient(145deg,#ffffff,#faf8ff)]">
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <CardDescription>Catálogo</CardDescription>
-                    <CardTitle>Buscar y filtrar</CardTitle>
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eee7ff] text-[#7156b8]">
+                      <Boxes className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <CardDescription>Catálogo</CardDescription>
+                      <CardTitle>Buscar y filtrar</CardTitle>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2 text-sm text-[var(--muted)]">
                     <Filter className="h-4 w-4" />
@@ -441,7 +462,7 @@ export default function ProductsPage() {
                 </p>
                 <h2 className="mt-1 text-2xl font-semibold text-[var(--foreground)]">
                   {attentionTab === "warning"
-                    ? `${warningProducts.length} productos en warning`
+                    ? `${warningProducts.length} productos con stock bajo`
                     : `${outOfStockProducts.length} productos sin stock`}
                 </h2>
               </div>
@@ -461,7 +482,7 @@ export default function ProductsPage() {
                   variant={attentionTab === "warning" ? "default" : "outline"}
                   onClick={() => setAttentionTab("warning")}
                 >
-                  Alerta ({warningProducts.length})
+                  Stock bajo ({warningProducts.length})
                 </Button>
                 <Button
                   type="button"
@@ -507,7 +528,7 @@ export default function ProductsPage() {
                 }) : (
                   <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-white/70 p-6 text-center text-sm text-[var(--muted)]">
                     {attentionTab === "warning"
-                      ? "No hay productos en warning que coincidan con la búsqueda."
+                      ? "No hay productos con stock bajo que coincidan con la búsqueda."
                       : "No hay productos sin stock que coincidan con la búsqueda."}
                   </div>
                 )}

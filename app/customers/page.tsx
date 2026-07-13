@@ -9,9 +9,11 @@ import {
   Plus,
   ReceiptText,
   Search,
+  ShieldCheck,
   ShoppingCart,
   Trash2,
   UserPlus,
+  UsersRound,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -512,23 +514,35 @@ export default function CustomersPage() {
   };
 
   return (
-    <AppShell title="Clientes" subtitle="Clientes, datos fiscales y ventas nominales">
+    <AppShell
+      title="Clientes"
+      subtitle="Relaciones, datos fiscales e historial comercial"
+      headerVariant="customers"
+      headerBadge={`${stats.total} clientes`}
+      headerBadgeTooltip="Cantidad total de clientes registrados en la base, sin considerar los filtros aplicados al listado."
+    >
       <div className="space-y-5">
-        <section className="rounded-[28px] border border-[var(--border)] bg-white/84 p-5 shadow-[0_18px_38px_-34px_rgba(28,39,39,0.34)]">
+        <section className="rounded-3xl border border-[#dbe9fb] bg-[linear-gradient(145deg,#ffffff,#f1f7ff)] p-5 shadow-[var(--shadow-lg)]">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
-                Gestión fiscal
-              </p>
-              <h2 className="mt-2 text-2xl font-semibold text-[var(--foreground)]">
-                Clientes
-              </h2>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Badge variant="secondary">{stats.total} clientes</Badge>
-                <Badge variant="outline">{stats.fiscalReady} con datos fiscales</Badge>
+            <div className="flex items-start gap-3">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#e2efff] text-[#3376b9]">
+                <UsersRound className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
+                  Estado de la cartera
+                </p>
+                <h2 className="mt-1 text-xl font-semibold text-[var(--foreground)]">
+                  Base de clientes organizada
+                </h2>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Badge variant="secondary" tooltip="Cantidad total de clientes guardados en la base.">{stats.total} registrados</Badge>
+                  <Badge variant="success" tooltip="Clientes que tienen documento, condición fiscal y domicilio suficientes para facturar."><ShieldCheck className="mr-1 h-3.5 w-3.5" />{stats.fiscalReady} completos</Badge>
+                  <Badge variant="warning" tooltip="Clientes a los que les falta completar algún dato necesario para la facturación.">{Math.max(stats.total - stats.fiscalReady, 0)} requieren datos</Badge>
+                </div>
               </div>
             </div>
-            <Button className="h-12 gap-2 px-5" onClick={openCreateCustomerModal}>
+            <Button className="h-12 gap-2 bg-[#3376b9] px-5 hover:bg-[#28649f]" onClick={openCreateCustomerModal}>
               <UserPlus className="h-4 w-4" />
               Agregar cliente
             </Button>
@@ -543,7 +557,7 @@ export default function CustomersPage() {
                   <CardDescription>Atención</CardDescription>
                   <CardTitle>Facturas pendientes</CardTitle>
                 </div>
-                <Badge variant="warning">{pendingCustomerInvoices.length} pendientes</Badge>
+                <Badge variant="warning" tooltip="Facturas que todavía no fueron autorizadas por ARCA y requieren revisión o reintento.">{pendingCustomerInvoices.length} pendientes</Badge>
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -562,7 +576,7 @@ export default function CustomersPage() {
                         <span className="font-semibold text-[var(--foreground)]">
                           {sale.customer?.name ?? "Cliente"}
                         </span>
-                        <Badge variant="outline">{formatCurrency(sale.total)}</Badge>
+                        <Badge variant="outline" tooltip="Importe total de la venta cuya facturación está pendiente.">{formatCurrency(sale.total)}</Badge>
                         <span className="text-xs text-[var(--muted)]">
                           {new Date(sale.createdAt).toLocaleString("es-AR", {
                             day: "2-digit",
@@ -610,12 +624,18 @@ export default function CustomersPage() {
           </Card>
         ) : null}
 
-        <Card>
+        <Card className="border-[#dbe9fb] bg-white/95">
           <CardHeader className="pb-3">
             <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
-              <div>
-                <CardDescription>Listado</CardDescription>
-                <CardTitle>Base de clientes</CardTitle>
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e2efff] text-[#3376b9]">
+                  <UsersRound className="h-5 w-5" />
+                </span>
+                <div>
+                  <CardDescription>Listado</CardDescription>
+                  <CardTitle>Base de clientes</CardTitle>
+                  <p className="mt-1 text-xs text-[var(--muted)]">{filteredCustomers.length} de {stats.total} resultados</p>
+                </div>
               </div>
               <div className="grid gap-2 md:grid-cols-[minmax(260px,1fr)_210px_180px] xl:min-w-[720px]">
                 <div className="relative">
@@ -681,10 +701,10 @@ export default function CustomersPage() {
                                   {customer.name}
                                 </span>
                                 {isInvoiceAProfile(customer) ? (
-                                  <Badge variant="default">Factura A</Badge>
+                                  <Badge variant="default" tooltip="El perfil fiscal del cliente permite emitir comprobantes de tipo Factura A.">Factura A</Badge>
                                 ) : null}
                                 {!isFiscalReady(customer) ? (
-                                  <Badge variant="warning">Datos incompletos</Badge>
+                                  <Badge variant="warning" tooltip="Falta documento, condición de IVA o domicilio fiscal para facturar correctamente.">Datos incompletos</Badge>
                                 ) : null}
                               </div>
                               <p className="mt-1 text-xs text-[var(--muted)]">
@@ -916,11 +936,14 @@ export default function CustomersPage() {
                   {saleCustomer.name}
                 </h3>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {isInvoiceAProfile(saleCustomer) ? <Badge>Factura A</Badge> : null}
-                  <Badge variant={isFiscalReady(saleCustomer) ? "success" : "warning"}>
+                  {isInvoiceAProfile(saleCustomer) ? <Badge tooltip="Este cliente tiene un perfil fiscal habilitado para Factura A.">Factura A</Badge> : null}
+                  <Badge
+                    variant={isFiscalReady(saleCustomer) ? "success" : "warning"}
+                    tooltip={isFiscalReady(saleCustomer) ? "El cliente tiene los datos necesarios para emitir un comprobante fiscal." : "Faltan datos fiscales obligatorios antes de poder emitir el comprobante."}
+                  >
                     {isFiscalReady(saleCustomer) ? "Datos fiscales completos" : "Datos incompletos"}
                   </Badge>
-                  <Badge variant="outline">
+                  <Badge variant="outline" tooltip="Documento fiscal asociado al cliente seleccionado.">
                     {saleCustomer.documentNumber
                       ? `${documentTypeLabel(saleCustomer.documentType)} ${saleCustomer.documentNumber}`
                       : "Sin documento"}

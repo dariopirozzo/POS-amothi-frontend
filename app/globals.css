@@ -1,19 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  --background: #edf3ef;
-  --foreground: #1c2727;
-  --primary: #00bfa5;
-  --primary-strong: #00897b;
-  --secondary: #455a64;
-  --tertiary: #ffb300;
-  --neutral: #717976;
-  --card: rgba(248, 251, 248, 0.88);
+  --background: #f3f8f6;
+  --foreground: #172523;
+  --primary: #62bbae;
+  --primary-hover: #4aa99b;
+  --primary-strong: #177f72;
+  --primary-soft: #e4f5f1;
+  --secondary: #3d5551;
+  --tertiary: #f2b84b;
+  --neutral: #6d7c79;
+  --card: rgba(255, 255, 255, 0.86);
   --card-strong: #ffffff;
-  --border: #d9e5dd;
-  --border-strong: #c6d7ce;
-  --muted: #6d7b74;
-  --danger: #d43d33;
+  --border: #dce9e5;
+  --border-strong: #c7dcd6;
+  --muted: #657773;
+  --danger: #c83f4a;
+  --success: #167c65;
+  --ring: rgba(98, 187, 174, 0.24);
+  --shadow-sm: 0 8px 24px -18px rgba(23, 57, 51, 0.28);
+  --shadow-lg: 0 28px 70px -42px rgba(23, 57, 51, 0.38);
 }
 
 @theme inline {
@@ -36,7 +42,10 @@ body {
 }
 
 body {
-  background: var(--background);
+  background:
+    radial-gradient(circle at 8% 0%, rgba(98, 187, 174, 0.13), transparent 28rem),
+    radial-gradient(circle at 100% 18%, rgba(207, 235, 229, 0.5), transparent 32rem),
+    var(--background);
   color: var(--foreground);
   font-family: var(--font-inter), sans-serif;
 }
@@ -49,7 +58,22 @@ textarea {
 }
 
 ::selection {
-  background: rgba(0, 191, 165, 0.18);
+  background: rgba(98, 187, 174, 0.28);
+}
+
+:focus-visible {
+  outline-color: var(--primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 ::-webkit-scrollbar {

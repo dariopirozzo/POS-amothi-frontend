@@ -12,7 +12,13 @@ export default function NewProductPage() {
   const router = useRouter();
 
   return (
-    <AppShell title="Nuevo producto" subtitle="Agregá un artículo al catálogo y dejalo disponible en POS">
+    <AppShell
+      title="Nuevo producto"
+      subtitle="Agregá un artículo al catálogo y dejalo disponible en el punto de venta"
+      headerVariant="products"
+      headerBadge="Alta de producto"
+      headerBadgeTooltip="Estás creando un producto nuevo que se incorporará al catálogo y al punto de venta."
+    >
       <ProductForm
         isLoading={createProduct.isPending}
         onSubmit={async (values) => {

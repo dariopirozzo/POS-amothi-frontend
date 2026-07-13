@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useRetrySaleBilling } from "@/lib/hooks/use-sales";
 import { useOfflineQueueStatus, useSyncOfflineSales } from "@/lib/hooks/use-offline-sync";
 import { useDismissNotification, useNotifications } from "@/lib/hooks/use-notifications";
@@ -66,9 +67,9 @@ function NotificationSection({
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-[var(--foreground)]">{title}</h3>
-        <span className="rounded-full border border-[var(--border)] bg-white px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)]">
+        <Tooltip content={`Cantidad de notificaciones dentro de la sección ${title}.`}><span className="rounded-full border border-[var(--border)] bg-white px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)]">
           {count}
-        </span>
+        </span></Tooltip>
       </div>
       <div className="space-y-2.5">{children}</div>
     </section>
@@ -199,7 +200,7 @@ function BillingFailureItem({
       isDismissing={isDismissing}
       action={
         <Button size="sm" variant="outline" disabled={isRetrying} onClick={() => onRetry(item.saleId)}>
-          {isRetrying ? "Reintentando..." : "Retry"}
+          {isRetrying ? "Reintentando..." : "Reintentar"}
         </Button>
       }
     />
@@ -447,7 +448,7 @@ export function NotificationsMenu() {
       >
         <Bell className="h-4 w-4" />
         {total > 0 ? (
-          <span className="absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-semibold text-white">
+          <span title={`${total} notificaciones pendientes`} className="absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-semibold text-white">
             {total > 9 ? "9+" : total}
           </span>
         ) : null}

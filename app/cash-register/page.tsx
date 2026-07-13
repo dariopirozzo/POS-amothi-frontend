@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
+  CircleDollarSign,
   Clock3,
+  HandCoins,
   Pencil,
   Plus,
   RotateCcw,
@@ -51,7 +53,7 @@ import { formatCurrency } from "@/lib/utils";
 const PAYMENT_LABELS = {
   cash: "Efectivo",
   transfer: "Transferencia",
-  credit_card: "Tarjeta",
+  credit_card: "Tarjeta de crédito",
   debit_card: "Débito",
 } as const;
 
@@ -363,7 +365,17 @@ export default function CashRegisterPage() {
   const closureTotalCash = (closureDetail.data?.salesTotal ?? 0) + closureCashAtClose;
 
   return (
-    <AppShell title="Gestión de Caja" subtitle="Visualizá ingresos, egresos e historial según el período seleccionado.">
+    <AppShell
+      title="Gestión de caja"
+      subtitle="Ingresos, egresos y cierres con lectura financiera inmediata"
+      headerVariant="cash"
+      headerBadge={data?.currentSession ? "Caja abierta" : "Caja cerrada"}
+      headerBadgeTooltip={
+        data?.currentSession
+          ? "Hay una sesión de caja activa. Las ventas y egresos actuales se registran en esta sesión."
+          : "No hay una sesión de caja activa. Al iniciar una venta, la caja puede abrirse automáticamente."
+      }
+    >
       {isLoading ? (
         <div className="space-y-4">
           <Skeleton className="h-24" />
@@ -382,50 +394,54 @@ export default function CashRegisterPage() {
 
       {!isLoading && (!shouldQueryRange || !rangeSummary.isLoading) ? (
         <div className="space-y-5">
-          <Card className="border-[var(--border)] bg-white/95">
-            <CardContent className="p-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[rgba(0,191,165,0.12)] text-[var(--primary-strong)]">
+          <Card className="border-[#d6ebe3] bg-[linear-gradient(145deg,#ffffff,#f2faf6)]">
+            <CardContent className="p-4 sm:p-5">
+              <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_auto] 2xl:items-center">
+                <div className="grid min-w-0 gap-3 sm:grid-cols-[auto_minmax(0,1fr)] xl:grid-cols-[auto_minmax(320px,1fr)_auto_auto] xl:items-center">
+                <div className="flex items-center sm:self-stretch xl:self-auto">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dff7ee] text-[#176b52]">
                     <Wallet className="h-5 w-5" />
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                  <CalendarDays className="h-4 w-4 text-[var(--muted)]" />
+                <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2">
+                  <CalendarDays className="h-4 w-4 shrink-0 text-[var(--muted)]" />
                   <Input
                     type="date"
                     value={rangeFrom}
                     onChange={(e) => setRangeFrom(e.target.value)}
-                    className="h-9 min-w-[130px] border-0 bg-transparent p-0"
+                    aria-label="Fecha desde"
+                    className="h-9 min-w-0 border-0 bg-transparent p-0 shadow-none"
                   />
                   <span className="text-xs text-[var(--muted)]">a</span>
                   <Input
                     type="date"
                     value={rangeTo}
                     onChange={(e) => setRangeTo(e.target.value)}
-                    className="h-9 min-w-[130px] border-0 bg-transparent p-0"
+                    aria-label="Fecha hasta"
+                    className="h-9 min-w-0 border-0 bg-transparent p-0 shadow-none"
                   />
                 </div>
 
-                <Button variant="outline" className="h-11 px-5" onClick={handleApplyFilter}>
+                <Button variant="outline" className="h-11 w-full px-5 xl:w-auto" onClick={handleApplyFilter}>
                   Filtrar
                 </Button>
 
-                <Button variant="outline" className="h-11 px-5" onClick={resetDefaultView}>
-                  <RotateCcw className="mr-2 h-4 w-4" />Limpiar filtro
+                <Button variant="outline" className="h-11 w-full px-5 xl:w-auto" onClick={resetDefaultView}>
+                  <RotateCcw className="h-4 w-4" />Limpiar filtro
                 </Button>
+                </div>
 
-                <div className="ml-auto flex items-center gap-2">
+                <div className="grid gap-2 sm:grid-cols-2 2xl:justify-self-end">
                   <Button
-                    className="h-11 px-6"
+                    className="h-11 w-full px-6 sm:min-w-[150px]"
                     onClick={data?.currentSession ? handleCloseCash : () => setIsOpenCashModalOpen(true)}
                     disabled={data?.currentSession ? closeCash.isPending : openCash.isPending}
                   >
                     {data?.currentSession ? "Cerrar Caja" : "Abrir Caja"}
                   </Button>
                   <Button
-                    className="h-11 border border-[#d43d33] bg-[#d43d33] px-5 text-white hover:bg-[#b9342c]"
+                    className="h-11 w-full border border-[#e9a58f] bg-[#fff0ea] px-5 text-[#9d4629] shadow-none hover:bg-[#ffe3d9] sm:min-w-[180px]"
                     onClick={() => {
                       if (!data?.currentSession) {
                         toast.error("No hay una caja abierta");
@@ -439,7 +455,7 @@ export default function CashRegisterPage() {
                       setIsExpenseModalOpen(true);
                     }}
                   >
-                    <Plus className="mr-2 h-4 w-4" />Registrar Gasto
+                    <Plus className="h-4 w-4" />Registrar egreso
                   </Button>
                 </div>
               </div>
@@ -447,48 +463,51 @@ export default function CashRegisterPage() {
           </Card>
 
           <>
-              <div className="flex flex-wrap gap-4">
-                <Card className="min-w-[260px] flex-[2_1_420px] rounded-3xl border-[var(--border)] bg-white/95">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                <Card className="border-[#d6ebe3] bg-[linear-gradient(145deg,#ffffff,#eff9f5)] xl:col-span-1">
                   <CardContent className="p-6">
-                    <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Total vendido</p>
-                      <p className="mt-2 text-4xl font-semibold text-[var(--foreground)]">{formatCurrency(soldTotal)}</p>
+                      <p className="mt-2 text-2xl font-bold text-[#176b52]">{formatCurrency(soldTotal)}</p>
+                      </div>
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dff7ee] text-[#176b52]"><CircleDollarSign className="h-5 w-5" /></span>
                     </div>
                   </CardContent>
                 </Card>
 
-                <Card className="min-w-[220px] flex-1 rounded-3xl border-[var(--border)] bg-white/95">
+                <Card className="border-[#dbe9fb] bg-[linear-gradient(145deg,#ffffff,#f1f7ff)]">
                   <CardContent className="p-6">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Caja inicial</p>
-                      <p className="mt-2 text-3xl font-semibold text-[var(--primary-strong)]">+{formatCurrency(openingTotal)}</p>
+                      <p className="mt-2 text-2xl font-bold text-[#3376b9]">+{formatCurrency(openingTotal)}</p>
                     </div>
                   </CardContent>
                 </Card>
 
-                <Card className="min-w-[220px] flex-1 rounded-3xl border-[var(--border)] bg-white/95">
+                <Card className="border-[#f4dfd3] bg-[linear-gradient(145deg,#ffffff,#fff5f0)]">
                   <CardContent className="p-6">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Egresos</p>
-                      <p className="mt-2 text-3xl font-semibold text-[var(--danger)]">-{formatCurrency(expenseTotal)}</p>
+                      <p className="mt-2 text-2xl font-bold text-[#b85d30]">-{formatCurrency(expenseTotal)}</p>
                     </div>
                   </CardContent>
                 </Card>
 
-                <Card className="min-w-[220px] flex-1 rounded-3xl border-[var(--border)] bg-white/95">
+                <Card className="border-[#eadff8] bg-[linear-gradient(145deg,#ffffff,#faf7ff)]">
                   <CardContent className="p-6">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Caja total</p>
-                      <p className="mt-2 text-3xl font-semibold text-[var(--foreground)]">{formatCurrency(cashTotal)}</p>
+                      <p className="mt-2 text-2xl font-bold text-[#7156b8]">{formatCurrency(cashTotal)}</p>
                     </div>
                   </CardContent>
                 </Card>
 
-                <Card className="min-w-[220px] flex-1 rounded-3xl border-[var(--border)] bg-white/95">
+                <Card className="border-[#dbe9fb] bg-[linear-gradient(145deg,#ffffff,#f4f8ff)]">
                   <CardContent className="p-6">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Cantidad de ventas</p>
-                      <p className="mt-2 text-3xl font-semibold text-[var(--foreground)]">{showData ? (rangeSummary.data?.salesCount ?? 0) : 0}</p>
+                      <p className="mt-2 text-2xl font-bold text-[#3376b9]">{showData ? (rangeSummary.data?.salesCount ?? 0) : 0}</p>
                     </div>
                   </CardContent>
                 </Card>
@@ -496,15 +515,15 @@ export default function CashRegisterPage() {
 
               <div>
                 <div className="grid gap-4 lg:grid-cols-2">
-                <Card className="rounded-[2.25rem] border-[var(--border)] bg-white/95">
+                <Card className="border-[#d6ebe3] bg-white/95">
                   <CardHeader className="pb-1">
-                    <CardTitle className="text-2xl">Total ingresos por medios de pago</CardTitle>
+                    <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dff7ee] text-[#176b52]"><HandCoins className="h-5 w-5" /></span><CardTitle className="text-lg">Ingresos por medio de pago</CardTitle></div>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {Object.entries(PAYMENT_LABELS).map(([method, label]) => (
                       <div key={method} className="flex items-center justify-between">
-                        <span className="text-2xl text-[var(--muted)]">{label}</span>
-                        <span className="text-2xl font-medium text-[var(--foreground)]">
+                        <span className="text-sm text-[var(--muted)]">{label}</span>
+                        <span className="text-base font-semibold text-[var(--foreground)]">
                           {formatCurrency(rangeSummary.data?.paymentTotals?.[method as keyof typeof PAYMENT_LABELS] ?? 0)}
                         </span>
                       </div>
@@ -512,15 +531,15 @@ export default function CashRegisterPage() {
                   </CardContent>
                 </Card>
 
-                <Card className="rounded-[2.25rem] border-[var(--border)] bg-white/95">
+                <Card className="border-[#f4dfd3] bg-white/95">
                   <CardHeader className="pb-1">
-                    <CardTitle className="text-2xl">Total egresos por medio de pago</CardTitle>
+                    <CardTitle className="text-lg">Egresos por medio de pago</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {Object.entries(PAYMENT_LABELS).map(([method, label]) => (
                       <div key={method} className="flex items-center justify-between">
-                        <span className="text-2xl text-[var(--muted)]">{label}</span>
-                        <span className="text-2xl font-medium text-[var(--foreground)]">
+                        <span className="text-sm text-[var(--muted)]">{label}</span>
+                        <span className="text-base font-semibold text-[var(--foreground)]">
                           {formatCurrency(rangeSummary.data?.supplierPaymentTotals?.[method as keyof typeof PAYMENT_LABELS] ?? 0)}
                         </span>
                       </div>
@@ -648,7 +667,7 @@ export default function CashRegisterPage() {
                             return (
                               <TableRow key={closure.id}>
                                 <TableCell>
-                                  <Badge variant="outline">#{closure.id.slice(-4).toUpperCase()}</Badge>
+                                  <Badge variant="outline" tooltip="Identificador abreviado de esta sesión de caja.">#{closure.id.slice(-4).toUpperCase()}</Badge>
                                 </TableCell>
                                 <TableCell>{formatDateTime(closure.openedAt)}</TableCell>
                                 <TableCell>{formatDateTime(closure.closedAt)}</TableCell>
@@ -715,7 +734,7 @@ export default function CashRegisterPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
           <div className="w-full max-w-xl rounded-2xl border border-[var(--border)] bg-white p-5 shadow-xl">
             <h3 className="text-lg font-semibold text-[var(--foreground)]">
-              {editingExpenseId ? "Editar gasto" : "Registrar gasto"}
+              {editingExpenseId ? "Editar egreso" : "Registrar egreso"}
             </h3>
             <p className="mt-1 text-sm text-[var(--muted)]">Este egreso impacta en caja y en el ticket de cierre.</p>
 
@@ -758,7 +777,7 @@ export default function CashRegisterPage() {
                 onClick={handleSaveExpense}
                 disabled={registerSupplierPayment.isPending || updateSupplierPayment.isPending}
               >
-                {editingExpenseId ? "Guardar cambios" : "Guardar gasto"}
+                {editingExpenseId ? "Guardar cambios" : "Guardar egreso"}
               </Button>
             </div>
           </div>

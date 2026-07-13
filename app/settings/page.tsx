@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Building2, Eye, EyeOff, ShieldCheck, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import {
   useChangePassword,
   useCreateAfipTestTicket,
@@ -41,9 +42,12 @@ function ProfileCard({ data }: { data: SettingsResponse }) {
   const [email, setEmail] = useState(data.profile.email);
 
   return (
-    <Card>
+    <Card className="border-[#dbe9fb] bg-[linear-gradient(145deg,#ffffff,#f4f8ff)]">
       <CardHeader className="pb-3">
-        <CardTitle>Perfil</CardTitle>
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e2efff] text-[#3376b9]"><UserRound className="h-5 w-5" /></span>
+          <div><p className="text-xs font-medium text-[var(--muted)]">Cuenta personal</p><CardTitle>Mi perfil</CardTitle></div>
+        </div>
       </CardHeader>
       <CardContent>
         <form
@@ -78,6 +82,7 @@ function ProfileCard({ data }: { data: SettingsResponse }) {
             />
           </div>
           <Button type="submit" disabled={updateProfile.isPending}>
+            {updateProfile.isPending ? <Spinner size="sm" /> : null}
             {updateProfile.isPending ? "Guardando..." : "Guardar perfil"}
           </Button>
         </form>
@@ -92,9 +97,12 @@ function PasswordCard() {
   const [newPassword, setNewPassword] = useState("");
 
   return (
-    <Card>
+    <Card className="border-[#f1e2bd] bg-[linear-gradient(145deg,#ffffff,#fffaf0)]">
       <CardHeader className="pb-3">
-        <CardTitle>Cambiar contraseña</CardTitle>
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fff0c9] text-[#a96c08]"><ShieldCheck className="h-5 w-5" /></span>
+          <div><p className="text-xs font-medium text-[var(--muted)]">Seguridad</p><CardTitle>Cambiar contraseña</CardTitle></div>
+        </div>
       </CardHeader>
       <CardContent>
         <form
@@ -132,6 +140,7 @@ function PasswordCard() {
             />
           </div>
           <Button type="submit" disabled={changePassword.isPending}>
+            {changePassword.isPending ? <Spinner size="sm" /> : null}
             {changePassword.isPending ? "Guardando..." : "Cambiar contraseña"}
           </Button>
         </form>
@@ -150,9 +159,12 @@ function BusinessSettingsCard({ data }: { data: SettingsResponse }) {
   const [lastAfipTest, setLastAfipTest] = useState<AfipTestTicketResponse | null>(null);
 
   return (
-    <Card className="lg:col-span-2">
+    <Card className="border-[#d6ebe3] bg-[linear-gradient(145deg,#ffffff,#f4fbf8)] lg:col-span-2">
       <CardHeader className="pb-3">
-        <CardTitle>Datos del negocio y fiscales</CardTitle>
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dff7ee] text-[#176b52]"><Building2 className="h-5 w-5" /></span>
+          <div><p className="text-xs font-medium text-[var(--muted)]">Negocio y facturación</p><CardTitle>Datos fiscales e integración ARCA</CardTitle></div>
+        </div>
       </CardHeader>
       <CardContent>
         <form
@@ -203,9 +215,9 @@ function BusinessSettingsCard({ data }: { data: SettingsResponse }) {
             <div className="flex items-center justify-between gap-3">
               <Label htmlFor="arca-token">Token de Afip SDK</Label>
               {data.business.hasArcaToken ? (
-                <Badge variant="success">Guardado</Badge>
+                <Badge variant="success" tooltip="La credencial de ARCA está configurada y almacenada de forma segura.">Guardado</Badge>
               ) : (
-                <Badge variant="outline">Sin configurar</Badge>
+                <Badge variant="outline" tooltip="Todavía no se guardó una credencial de ARCA para emitir comprobantes fiscales.">Sin configurar</Badge>
               )}
             </div>
             <div className="relative">
@@ -265,9 +277,11 @@ function BusinessSettingsCard({ data }: { data: SettingsResponse }) {
                     }
                   }}
                 >
+                  {createAfipTest.isPending ? <Spinner size="sm" /> : null}
                   {createAfipTest.isPending ? "Emitiendo..." : "Emitir ticket de prueba"}
                 </Button>
                 <Button type="submit" disabled={updateBusiness.isPending}>
+                  {updateBusiness.isPending ? <Spinner size="sm" /> : null}
                   {updateBusiness.isPending ? "Guardando..." : "Guardar datos fiscales"}
                 </Button>
               </div>
@@ -284,7 +298,14 @@ function BusinessSettingsCard({ data }: { data: SettingsResponse }) {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={lastAfipTest.environment === "testing" ? "warning" : "success"}>
+                    <Badge
+                      variant={lastAfipTest.environment === "testing" ? "warning" : "success"}
+                      tooltip={
+                        lastAfipTest.environment === "testing"
+                          ? "El comprobante se emitió en el ambiente de homologación y no tiene validez fiscal."
+                          : "El comprobante se emitió en el ambiente productivo con validez fiscal."
+                      }
+                    >
                       {lastAfipTest.environment === "testing" ? "Homologación" : "Producción"}
                     </Badge>
                     {lastAfipTest.fiscalInvoice.pdfUrl ? (
@@ -334,7 +355,13 @@ export default function SettingsPage() {
   const { data, isLoading, isError } = useSettings();
 
   return (
-    <AppShell title="Configuración" subtitle="Perfil, contraseña y configuración fiscal">
+    <AppShell
+      title="Configuración"
+      subtitle="Perfil, seguridad y datos fiscales del negocio"
+      headerVariant="settings"
+      headerBadge="3 secciones"
+      headerBadgeTooltip="La configuración está organizada en perfil, seguridad y datos fiscales del negocio."
+    >
       <div className="space-y-4">
         {isLoading ? (
           <div className="grid gap-4 lg:grid-cols-2">

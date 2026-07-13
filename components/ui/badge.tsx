@@ -2,6 +2,7 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
+import { Tooltip } from "@/components/ui/tooltip";
 
 const badgeVariants = cva(
   "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium",
@@ -22,10 +23,14 @@ const badgeVariants = cva(
   },
 );
 
-interface BadgeProps extends React.ComponentProps<"div">, VariantProps<typeof badgeVariants> {}
+interface BadgeProps extends React.ComponentProps<"span">, VariantProps<typeof badgeVariants> {
+  tooltip?: React.ReactNode;
+}
 
-function Badge({ className, variant, ...props }: BadgeProps) {
-  return <div className={cn(badgeVariants({ variant }), className)} {...props} />;
+function Badge({ className, variant, tooltip, ...props }: BadgeProps) {
+  const badge = <span className={cn(badgeVariants({ variant }), className)} {...props} />;
+
+  return tooltip ? <Tooltip content={tooltip}>{badge}</Tooltip> : badge;
 }
 
 export { Badge, badgeVariants };

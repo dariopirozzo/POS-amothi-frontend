@@ -22,7 +22,7 @@ export function TopProductsChart({ labels, values }: TopProductsChartProps) {
           {
             label: "Unidades vendidas",
             data: values,
-            backgroundColor: ["#00BFA5", "#455A64", "#FFB300", "#00A393", "#7A8B84"],
+            backgroundColor: ["#218f81", "#8b6fd1", "#e2a72e", "#4b8fd1", "#d96b84"],
             borderRadius: 14,
             borderSkipped: false,
             maxBarThickness: 44,
@@ -61,7 +61,7 @@ export function TopProductsChart({ labels, values }: TopProductsChartProps) {
               display: false,
             },
             ticks: {
-              color: "#6D7B74",
+              color: "#657773",
               maxRotation: 0,
               minRotation: 0,
               autoSkip: false,
@@ -72,10 +72,10 @@ export function TopProductsChart({ labels, values }: TopProductsChartProps) {
           },
           y: {
             grid: {
-              color: "rgba(69, 90, 100, 0.12)",
+              color: "rgba(61, 85, 81, 0.10)",
             },
             ticks: {
-              color: "#6D7B74",
+              color: "#657773",
               precision: 0,
             },
             beginAtZero: true,
