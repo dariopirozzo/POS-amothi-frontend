@@ -33,7 +33,7 @@ export function useUpdateProduct() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: Partial<CreateProductInput> }) =>
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<CreateProductInput> & { stockDelta?: number; expectedStock?: number } }) =>
       updateProduct(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["products"] });

@@ -1,72 +1,57 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-
+import { getStoredAuthSession, subscribeToAuthSession } from "@/lib/auth/session";
 import { useOfflineQueueStatus, useSyncOfflineSales } from "@/lib/hooks/use-offline-sync";
 
+const OFFLINE_TOAST_ID = "amothi-offline-persistent";
+
 export function OfflineSyncProvider({ children }: { children: React.ReactNode }) {
-  const queue = useOfflineQueueStatus();
+  const [userId, setUserId] = useState("");
+  const queue = useOfflineQueueStatus(userId);
   const sync = useSyncOfflineSales();
-  const onlineToastShownRef = useRef(false);
   const syncingRef = useRef(false);
 
-  const runBackgroundSync = useCallback(
-    async (source: "online" | "interval") => {
-      const pending = queue.data?.pendingCount ?? 0;
-      const online = typeof navigator !== "undefined" ? navigator.onLine : true;
+  useEffect(() => {
+    const update = () => setUserId(getStoredAuthSession()?.user.id ?? "");
+    update();
+    return subscribeToAuthSession(update);
+  }, []);
 
-      if (!online || pending <= 0 || syncingRef.current || sync.isPending) {
-        return;
-      }
-
-      syncingRef.current = true;
-
-      if (source === "online" && !onlineToastShownRef.current) {
-        toast.info(`Internet restablecido. Sincronizando ${pending} venta(s) pendiente(s)...`);
-        onlineToastShownRef.current = true;
-      }
-
-      try {
-        const result = await sync.mutateAsync();
-
-        if (result.pushed > 0 && result.failed === 0) {
-          toast.success(`Sincronización completa: ${result.pushed} venta(s) actualizada(s).`);
-          return;
-        }
-
-        if (result.pushed > 0) {
-          toast.warning(
-            `Se sincronizaron ${result.pushed} venta(s), pero ${result.failed} siguen pendientes.`,
-          );
-        }
-      } catch {
-        if (source === "online") {
-          toast.error("Falló la sincronización automática. Podés reintentar desde Notificaciones.");
-        }
-      } finally {
-        syncingRef.current = false;
-      }
-    },
-    [queue.data?.pendingCount, sync],
-  );
+  const run = useCallback(async () => {
+    if (!userId || !navigator.onLine || syncingRef.current || !queue.data?.pendingCount) return;
+    syncingRef.current = true;
+    try { await sync.mutateAsync(); }
+    finally { syncingRef.current = false; }
+  }, [userId, queue.data?.pendingCount, sync]);
 
   useEffect(() => {
-    const handleOnline = async () => {
-      await runBackgroundSync("online");
+    const updateConnection = () => {
+      if (!navigator.onLine) {
+        toast.custom(() => <div role="status" className="max-w-sm rounded-2xl border border-amber-300 bg-amber-50 p-4 font-semibold text-amber-950 shadow-lg">
+          Trabajando sin conexión. Las ventas realizadas se enviarán cuando vuelva internet
+        </div>, {
+          id: OFFLINE_TOAST_ID, duration: Infinity, position: "top-right", dismissible: false, closeButton: false,
+        });
+      } else {
+        toast.dismiss(OFFLINE_TOAST_ID);
+        void run();
+      }
     };
-
-    window.addEventListener("online", handleOnline);
-    return () => window.removeEventListener("online", handleOnline);
-  }, [runBackgroundSync]);
+    updateConnection();
+    window.addEventListener("online", updateConnection);
+    window.addEventListener("offline", updateConnection);
+    return () => {
+      window.removeEventListener("online", updateConnection);
+      window.removeEventListener("offline", updateConnection);
+    };
+  }, [run]);
 
   useEffect(() => {
-    const intervalId = window.setInterval(() => {
-      void runBackgroundSync("interval");
-    }, 15 * 60 * 1000);
-
-    return () => window.clearInterval(intervalId);
-  }, [runBackgroundSync]);
+    const interval = window.setInterval(() => { void run(); }, 5_000);
+    return () => window.clearInterval(interval);
+  }, [run]);
 
   return <>{children}</>;
 }

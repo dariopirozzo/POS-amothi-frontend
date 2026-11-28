@@ -3,31 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
-  createSale,
   deleteSale,
   getSaleDetail,
   getSales,
   issueSaleFiscalTicket,
   retrySaleBilling,
-  type CreateSaleInput,
   type SaleDetail,
   type SaleSummary,
 } from "@/lib/api";
-
-export function useCreateSale() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (payload: CreateSaleInput) => createSale(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["products"] });
-      queryClient.invalidateQueries({ queryKey: ["analytics"] });
-      queryClient.invalidateQueries({ queryKey: ["cash-register"] });
-      queryClient.invalidateQueries({ queryKey: ["sales"] });
-      queryClient.invalidateQueries({ queryKey: ["customers"] });
-    },
-  });
-}
 
 export function useSales(limit = 100) {
   return useQuery<SaleSummary[]>({

@@ -16,6 +16,7 @@ type PendingBarcodeScan = {
 };
 
 type AppState = {
+  ownerUserId: string | null;
   cart: CartItem[];
   mobileSidebarOpen: boolean;
   pendingBarcodeScan: PendingBarcodeScan | null;
@@ -29,9 +30,11 @@ type AppState = {
   setMobileSidebarOpen: (open: boolean) => void;
   queuePendingBarcodeScan: (code: string) => void;
   clearPendingBarcodeScan: (id?: string) => void;
+  switchAccount: (userId: string | null) => void;
 };
 
 export const useStore = create<AppState>((set, get) => ({
+  ownerUserId: null,
   cart: [],
   mobileSidebarOpen: false,
   pendingBarcodeScan: null,
@@ -118,4 +121,28 @@ export const useStore = create<AppState>((set, get) => ({
         pendingBarcodeScan: null,
       };
     }),
+
+  switchAccount: (userId) => {
+    const current = get();
+    if (current.ownerUserId === userId) return;
+    if (typeof window !== "undefined" && current.ownerUserId) {
+      window.sessionStorage.setItem(`amothi.cart.${current.ownerUserId}`, JSON.stringify(current.cart));
+    }
+    let cart: CartItem[] = [];
+    if (typeof window !== "undefined" && userId) {
+      try {
+        const stored = JSON.parse(window.sessionStorage.getItem(`amothi.cart.${userId}`) ?? "[]");
+        if (Array.isArray(stored)) cart = stored;
+      } catch { cart = []; }
+    }
+    set({ ownerUserId: userId, cart, pendingBarcodeScan: null });
+  },
 }));
+
+if (typeof window !== "undefined") {
+  useStore.subscribe(state => {
+    if (state.ownerUserId) {
+      window.sessionStorage.setItem(`amothi.cart.${state.ownerUserId}`, JSON.stringify(state.cart));
+    }
+  });
+}

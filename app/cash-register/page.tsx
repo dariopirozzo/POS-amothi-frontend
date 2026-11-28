@@ -49,6 +49,7 @@ import {
 } from "@/lib/printing/cash-register-closure-receipt";
 import { createSaleReceiptPreview, downloadSaleReceiptPdf } from "@/lib/printing/sale-receipt";
 import { formatCurrency } from "@/lib/utils";
+import { getStoredAuthSession, subscribeToAuthSession } from "@/lib/auth/session";
 
 const PAYMENT_LABELS = {
   cash: "Efectivo",
@@ -89,7 +90,7 @@ function sumPaymentTotals(totals: Record<string, number> | null | undefined) {
   return Object.values(totals ?? {}).reduce((sum, value) => sum + Number(value ?? 0), 0);
 }
 
-export default function CashRegisterPage() {
+function AdminCashRegisterPage() {
   const { data, isLoading, isError, error: overviewError } = useCashRegisterOverview();
   const { data: allClosures } = useCashRegisterClosures();
   const closeCash = useCloseCashRegister();
@@ -463,7 +464,7 @@ export default function CashRegisterPage() {
           </Card>
 
           <>
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+              <div className={`grid gap-4 sm:grid-cols-2 ${isFiltered ? "xl:grid-cols-2" : "xl:grid-cols-5"}`}>
                 <Card className="border-[#d6ebe3] bg-[linear-gradient(145deg,#ffffff,#eff9f5)] xl:col-span-1">
                   <CardContent className="p-6">
                     <div className="flex items-start justify-between gap-3">
@@ -476,32 +477,36 @@ export default function CashRegisterPage() {
                   </CardContent>
                 </Card>
 
-                <Card className="border-[#dbe9fb] bg-[linear-gradient(145deg,#ffffff,#f1f7ff)]">
-                  <CardContent className="p-6">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Caja inicial</p>
-                      <p className="mt-2 text-2xl font-bold text-[#3376b9]">+{formatCurrency(openingTotal)}</p>
-                    </div>
-                  </CardContent>
-                </Card>
+                {!isFiltered ? (
+                  <>
+                    <Card className="border-[#dbe9fb] bg-[linear-gradient(145deg,#ffffff,#f1f7ff)]">
+                      <CardContent className="p-6">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Caja inicial</p>
+                          <p className="mt-2 text-2xl font-bold text-[#3376b9]">+{formatCurrency(openingTotal)}</p>
+                        </div>
+                      </CardContent>
+                    </Card>
 
-                <Card className="border-[#f4dfd3] bg-[linear-gradient(145deg,#ffffff,#fff5f0)]">
-                  <CardContent className="p-6">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Egresos</p>
-                      <p className="mt-2 text-2xl font-bold text-[#b85d30]">-{formatCurrency(expenseTotal)}</p>
-                    </div>
-                  </CardContent>
-                </Card>
+                    <Card className="border-[#f4dfd3] bg-[linear-gradient(145deg,#ffffff,#fff5f0)]">
+                      <CardContent className="p-6">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Egresos</p>
+                          <p className="mt-2 text-2xl font-bold text-[#b85d30]">-{formatCurrency(expenseTotal)}</p>
+                        </div>
+                      </CardContent>
+                    </Card>
 
-                <Card className="border-[#eadff8] bg-[linear-gradient(145deg,#ffffff,#faf7ff)]">
-                  <CardContent className="p-6">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Caja total</p>
-                      <p className="mt-2 text-2xl font-bold text-[#7156b8]">{formatCurrency(cashTotal)}</p>
-                    </div>
-                  </CardContent>
-                </Card>
+                    <Card className="border-[#eadff8] bg-[linear-gradient(145deg,#ffffff,#faf7ff)]">
+                      <CardContent className="p-6">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">Caja total</p>
+                          <p className="mt-2 text-2xl font-bold text-[#7156b8]">{formatCurrency(cashTotal)}</p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </>
+                ) : null}
 
                 <Card className="border-[#dbe9fb] bg-[linear-gradient(145deg,#ffffff,#f4f8ff)]">
                   <CardContent className="p-6">
@@ -1004,4 +1009,40 @@ export default function CashRegisterPage() {
       ) : null}
     </AppShell>
   );
+}
+
+function EmployeeCashRegisterPage() {
+  const overview = useCashRegisterOverview();
+  const openCash = useOpenCashRegister();
+  const current = overview.data?.currentSession;
+  return <AppShell title="Caja compartida" subtitle="Estado de la caja del negocio">
+    <div className="max-w-xl rounded-2xl border bg-white p-6 shadow-sm">
+      {overview.isLoading ? <p>Cargando caja…</p> : null}
+      {overview.isError ? <p>No se pudo consultar la caja.</p> : null}
+      {current ? <>
+        <h2 className="text-xl font-semibold">Caja abierta</h2>
+        <p className="mt-2 text-sm">Abierta: {formatDateTime(current.openedAt)}</p>
+        <p className="mt-2 text-sm">Podés registrar ventas desde el punto de venta. El cierre manual corresponde al admin.</p>
+      </> : !overview.isLoading && !overview.isError ? <>
+        <h2 className="text-xl font-semibold">Caja cerrada</h2>
+        <p className="mt-2 text-sm">Cualquier vendedor puede abrir la caja compartida.</p>
+        <Button className="mt-4" disabled={openCash.isPending} onClick={async () => {
+          try { await openCash.mutateAsync({ openingCash: 0, trigger: "manual" }); toast.success("Caja abierta"); }
+          catch (error) { toast.error(formatApiError(error, "No se pudo abrir la caja")); }
+        }}>Abrir caja</Button>
+      </> : null}
+    </div>
+  </AppShell>;
+}
+
+export default function CashRegisterPage() {
+  const [role, setRole] = useState<"admin" | "employee" | null>(null);
+  useEffect(() => {
+    const update = () => setRole(getStoredAuthSession()?.user.role ?? null);
+    update();
+    return subscribeToAuthSession(update);
+  }, []);
+  if (role === "employee") return <EmployeeCashRegisterPage />;
+  if (role === "admin") return <AdminCashRegisterPage />;
+  return <div className="p-6">Cargando…</div>;
 }

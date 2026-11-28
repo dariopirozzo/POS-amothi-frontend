@@ -587,7 +587,7 @@ export default function ProductsPage() {
                   if (scannerModal.mode === "edit") {
                     await updateProduct.mutateAsync({
                       id: scannerModal.product.id,
-                      payload: values,
+                      payload: { ...values, stock: undefined, stockDelta: values.stock - scannerModal.product.stock },
                     });
                     toast.success(`Producto actualizado: ${values.name}.`);
                   } else {

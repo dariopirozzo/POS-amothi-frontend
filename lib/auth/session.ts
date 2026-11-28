@@ -73,7 +73,7 @@ export function normalizeAuthUser(user: BackendAuthUser): AuthUser {
     id: user.id ?? user._id ?? "",
     name: user.name ?? "",
     email: user.email ?? "",
-    role: user.role ?? "admin",
+    role: user.role ?? "employee",
     businessId: user.businessId ?? "",
     createdAt: user.createdAt ?? new Date().toISOString(),
   };
@@ -91,7 +91,12 @@ export function getStoredAuthSession() {
     return null;
   }
 
-  const rawSession = window.localStorage.getItem(AUTH_STORAGE_KEY);
+  const legacy = window.localStorage.getItem(AUTH_STORAGE_KEY);
+  if (legacy && !window.sessionStorage.getItem(AUTH_STORAGE_KEY)) {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, legacy);
+    window.localStorage.removeItem(AUTH_STORAGE_KEY);
+  }
+  const rawSession = window.sessionStorage.getItem(AUTH_STORAGE_KEY);
 
   if (!rawSession) {
     return null;
@@ -101,14 +106,14 @@ export function getStoredAuthSession() {
     const session = JSON.parse(rawSession) as AuthSession;
 
     if (!session?.token || isAuthTokenExpired(session.token)) {
-      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
       emitAuthSessionChange();
       return null;
     }
 
     return session;
   } catch {
-    window.localStorage.removeItem(AUTH_STORAGE_KEY);
+    window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
     return null;
   }
 }
@@ -118,7 +123,8 @@ export function setStoredAuthSession(session: AuthSession) {
     return;
   }
 
-  window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+  window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+  window.localStorage.removeItem(AUTH_STORAGE_KEY);
   emitAuthSessionChange();
 }
 
@@ -127,6 +133,7 @@ export function clearStoredAuthSession() {
     return;
   }
 
+  window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
   window.localStorage.removeItem(AUTH_STORAGE_KEY);
   emitAuthSessionChange();
 }

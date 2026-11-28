@@ -481,7 +481,6 @@ export function ProductSearch({
                       <button
                         type="button"
                         key={product.id}
-                        disabled={product.stock <= 0}
                         onClick={() => {
                           void handleAddProduct(product);
                         }}

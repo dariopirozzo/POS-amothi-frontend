@@ -11,9 +11,10 @@ import { Tooltip } from "@/components/ui/tooltip";
 import type { AuthSession } from "@/lib/api/types";
 import { clearStoredAuthSession, getStoredAuthSession, subscribeToAuthSession } from "@/lib/auth/session";
 import { useCashRegisterOverview } from "@/lib/hooks/use-cash-register";
-import { useOfflineQueueStatus } from "@/lib/hooks/use-offline-sync";
+import { useOfflineQueueStatus, useOfflineSyncProgress } from "@/lib/hooks/use-offline-sync";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store/useStore";
+import { getPendingQueuedSalesCount } from "@/lib/offline/sales-queue";
 
 export type AppHeaderVariant =
   | "default"
@@ -56,13 +57,16 @@ export function TopNavbar({ title, subtitle, variant = "default", badge, badgeTo
   const [isOffline, setIsOffline] = useState(false);
   const cashRegisterOverview = useCashRegisterOverview(Boolean(session));
   const offlineQueue = useOfflineQueueStatus();
+  const syncProgress = useOfflineSyncProgress();
+  const visibleProgress = syncProgress.owner === session?.user.id ? syncProgress : { owner: "", active: false, total: 0, confirmed: 0, pending: 0, errors: 0 };
   const router = useRouter();
-  const isSyncingOfflineSales = !isOffline && (offlineQueue.data?.pendingCount ?? 0) > 0;
   const isColorHeader = variant !== "default";
 
-  const completeLogout = () => {
+  const completeLogout = async () => {
+    const pending = session?.user.id ? await getPendingQueuedSalesCount(session.user.id).catch(() => 0) : 0;
     clearStoredAuthSession();
     router.replace("/login");
+    if (pending > 0) toast.info(`${pending} operación(es) siguen guardadas en este dispositivo. Volvé a ingresar con esta misma cuenta para enviarlas.`);
   };
 
   useEffect(() => {
@@ -135,7 +139,7 @@ export function TopNavbar({ title, subtitle, variant = "default", badge, badgeTo
                 size="sm"
                 onClick={() => {
                   toast.dismiss(toastId);
-                  completeLogout();
+                  void completeLogout();
                 }}
               >
                 Salir
@@ -152,7 +156,7 @@ export function TopNavbar({ title, subtitle, variant = "default", badge, badgeTo
       return;
     }
 
-    completeLogout();
+    void completeLogout();
   };
 
   return (
@@ -214,12 +218,6 @@ export function TopNavbar({ title, subtitle, variant = "default", badge, badgeTo
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-            {isSyncingOfflineSales ? (
-              <Tooltip content="Hay ventas guardadas localmente que se están enviando al servidor."><span className="inline-flex items-center gap-2 rounded-full border border-[rgba(0,191,165,0.35)] bg-[rgba(0,191,165,0.12)] px-3 py-1 text-xs font-medium text-[var(--primary-strong)]">
-                <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                Sincronizando
-              </span></Tooltip>
-            ) : null}
             {isOffline ? (
               <Tooltip content="La aplicación no tiene conexión. Las ventas compatibles se guardarán localmente para sincronizarlas después."><span className="inline-flex items-center rounded-full border border-[rgba(255,179,0,0.35)] bg-[rgba(255,179,0,0.12)] px-3 py-1 text-xs font-medium text-[#7A5200]">
                 Sin conexión
@@ -235,6 +233,27 @@ export function TopNavbar({ title, subtitle, variant = "default", badge, badgeTo
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-sm font-bold text-[var(--primary-strong)]">
                   {initials}
                 </div>
+                {(visibleProgress.total > 0 || (offlineQueue.data?.pendingCount ?? 0) > 0 || (offlineQueue.data?.errorCount ?? 0) > 0) ? (
+                  <details className="relative">
+                    <summary
+                      className="flex cursor-pointer list-none items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[var(--primary-strong)] focus-visible:outline-2 focus-visible:outline-offset-2"
+                      title={`${visibleProgress.confirmed} cargadas correctamente, ${Math.max(visibleProgress.pending, offlineQueue.data?.pendingCount ?? 0)} pendientes, ${Math.max(visibleProgress.errors, offlineQueue.data?.errorCount ?? 0)} con error. Abrir detalles de sincronización.`}
+                      aria-label="Detalles de sincronización"
+                    >
+                      {visibleProgress.active ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" /> : null}
+                      {visibleProgress.active
+                        ? `${visibleProgress.confirmed + visibleProgress.errors}/${visibleProgress.total}`
+                        : Math.max(visibleProgress.errors, offlineQueue.data?.errorCount ?? 0) > 0
+                          ? `${Math.max(visibleProgress.errors, offlineQueue.data?.errorCount ?? 0)} error(es)`
+                          : `${offlineQueue.data?.pendingCount ?? 0} pendiente(s)`}
+                    </summary>
+                    <div className="absolute right-0 top-full z-40 mt-2 w-56 rounded-xl border border-[var(--border)] bg-white p-3 text-xs text-[var(--foreground)] shadow-lg">
+                      <p>Cargadas correctamente: {visibleProgress.confirmed}</p>
+                      <p>Pendientes: {Math.max(visibleProgress.pending, offlineQueue.data?.pendingCount ?? 0)}</p>
+                      <p>Con error: {Math.max(visibleProgress.errors, offlineQueue.data?.errorCount ?? 0)}</p>
+                    </div>
+                  </details>
+                ) : null}
                 <div className="hidden min-w-0 sm:block">
                   <p className="truncate text-sm font-semibold text-[var(--foreground)]">{session.user.name}</p>
                   <p className="truncate text-xs text-[var(--muted)]">{session.user.email}</p>

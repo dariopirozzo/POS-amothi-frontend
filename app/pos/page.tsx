@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
@@ -12,15 +13,18 @@ import { ApiError, type InvoiceType, type PaymentAllocation, type PaymentMethod 
 import { useCashRegisterOverview, useOpenCashRegister } from "@/lib/hooks/use-cash-register";
 import { createSaleReceiptPreview, downloadSaleReceiptPdf } from "@/lib/printing/sale-receipt";
 import { useProducts } from "@/lib/hooks/use-products";
-import { useCreateSale } from "@/lib/hooks/use-sales";
-import { getPendingQueuedSalesCount, queueOfflineSale } from "@/lib/offline/sales-queue";
+import { queueOfflineSale, updateQueuedSale } from "@/lib/offline/sales-queue";
+import { enqueueSale, getSaleDetail, getSaleJob } from "@/lib/api/sales";
+import { getStoredAuthSession } from "@/lib/auth/session";
 import { useStore } from "@/store/useStore";
 
 const MAX_SALE_UNITS = 100;
 
 export default function PosPage() {
   const { data: products, isLoading } = useProducts();
-  const createSale = useCreateSale();
+  const queryClient = useQueryClient();
+  const submittingRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const cashRegisterOverview = useCashRegisterOverview();
   const openCashRegister = useOpenCashRegister();
   const { cart, addToCart, removeFromCart, updateQuantity, updatePrice, clearCart, cartTotal } =
@@ -84,30 +88,6 @@ export default function PosPage() {
       return false;
     }
 
-    for (const item of cart) {
-      const latest = productMap.get(item.product.id);
-
-      if (!latest) {
-        removeFromCart(item.product.id);
-        toast.error(`El producto ${item.product.name} ya no existe. Lo saqué del carrito.`);
-        return false;
-      }
-
-      if (latest.stock <= 0) {
-        removeFromCart(item.product.id);
-        toast.error(`${latest.name} no tiene stock disponible. Lo saqué del carrito.`);
-        return false;
-      }
-
-      if (item.quantity > latest.stock) {
-        updateQuantity(item.product.id, latest.stock);
-        toast.error(
-          `${latest.name} solo tiene ${latest.stock} unidades disponibles. Ajusté la cantidad en el carrito.`,
-        );
-        return false;
-      }
-    }
-
     return true;
   };
 
@@ -134,18 +114,19 @@ export default function PosPage() {
       return;
     }
 
-    if (latest.stock < nextQuantity || nextQuantity > remainingUnits) {
+    if (nextQuantity > remainingUnits) {
       toast.error(
-        nextQuantity > remainingUnits
-          ? `Solo se permiten hasta ${MAX_SALE_UNITS} unidades por venta.`
-          : latest.stock > 0
-            ? `${latest.name} solo tiene ${latest.stock} unidades disponibles.`
-            : `${latest.name} no tiene stock disponible.`,
+        `Solo se permiten hasta ${MAX_SALE_UNITS} unidades por venta.`,
       );
       return;
     }
 
-    await ensureCashRegisterOpen();
+    if (latest.stock < nextQuantity) toast.warning("La cantidad supera el stock registrado. El servidor la dejará para revisión si no hay stock suficiente.");
+
+    if (navigator.onLine) {
+      try { await ensureCashRegisterOpen(); }
+      catch { toast.warning("No se pudo abrir la caja ahora. Podés preparar la operación; se validará al enviarla."); }
+    }
     addToCart(latest);
   };
 
@@ -158,16 +139,10 @@ export default function PosPage() {
       return;
     }
 
-    if (latest.stock <= 0) {
-      removeFromCart(productId);
-      toast.error(`${latest.name} se quedó sin stock. Lo saqué del carrito.`);
-      return;
-    }
-
     const currentItem = cart.find((item) => item.product.id === productId);
     const currentQuantity = currentItem?.quantity ?? 0;
     const otherUnits = cartUnits - currentQuantity;
-    const maxAllowedQuantity = Math.max(0, Math.min(latest.stock, MAX_SALE_UNITS - otherUnits));
+    const maxAllowedQuantity = Math.max(0, MAX_SALE_UNITS - otherUnits);
     const nextQuantity = Math.max(1, Math.min(quantity, maxAllowedQuantity));
 
     if (quantity > nextQuantity) {
@@ -178,9 +153,7 @@ export default function PosPage() {
 
       if (nextQuantity < quantity) {
         toast.error(
-          nextQuantity === latest.stock
-            ? `${latest.name} solo tiene ${latest.stock} unidades disponibles.`
-            : `Solo se permiten hasta ${MAX_SALE_UNITS} unidades por venta.`,
+          `Solo se permiten hasta ${MAX_SALE_UNITS} unidades por venta.`,
         );
       }
     }
@@ -217,6 +190,7 @@ export default function PosPage() {
     discountPercentage?: number;
     printRequested?: boolean;
   }) => {
+    if (submittingRef.current) return;
     if (!cart.length) {
       toast.error("Agregá productos al carrito");
       return;
@@ -249,73 +223,61 @@ export default function PosPage() {
       })),
     } as const;
 
-    const completeOfflineSale = async (reason: "offline" | "network_error") => {
-      const queued = queueOfflineSale({
-        reason,
-        productsById: productMap,
-        payload: salePayload,
-      });
-
-      try {
-        const preview = await createSaleReceiptPreview(queued.receiptSale);
-        previewCleanupRef.current?.();
-        previewCleanupRef.current = preview.cleanup ?? null;
-        setReceiptPreview({ url: preview.url, fileName: preview.fileName });
-      } catch {
-        await downloadSaleReceiptPdf(queued.receiptSale);
-      }
-
-      clearCart();
-      toast.warning(
-        `Sin internet: venta guardada localmente. Tenés ${getPendingQueuedSalesCount()} venta(s) pendiente(s) para sincronizar.`,
-      );
-    };
-
-    if (!navigator.onLine) {
-      await completeOfflineSale("offline");
-      return;
-    }
-
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    let persisted = false;
     try {
-      await ensureCashRegisterOpen();
-
-      const result = await createSale.mutateAsync({
-        ...salePayload,
-        invoiceType: payload.invoiceType,
+      const session = getStoredAuthSession();
+      if (!session) throw new Error("Iniciá sesión para registrar la operación");
+      const queued = await queueOfflineSale({
+        userId: session.user.id, businessId: session.user.businessId, payload: salePayload,
       });
-
-      try {
-        const preview = await createSaleReceiptPreview(result.sale);
-        previewCleanupRef.current?.();
-        previewCleanupRef.current = preview.cleanup ?? null;
-        setReceiptPreview({ url: preview.url, fileName: preview.fileName });
-      } catch {
-        await downloadSaleReceiptPdf(result.sale);
-      }
-
+      persisted = true;
       clearCart();
-
-      if (result.sale.invoiceType === "fiscal_ticket" && result.sale.billingStatus === "pending") {
-        toast.warning(
-          `${result.sale.billingError ?? "Falló la conexión con ARCA. La venta quedó pendiente de facturación."} Se abrió la vista previa del ticket consumidor final.`,
-        );
-      } else {
-        toast.success("Venta registrada. Se abrió la vista previa del ticket.");
-      }
-    } catch (error) {
-      const isOfflineError =
-        !navigator.onLine ||
-        (error instanceof Error && /timeout/i.test(error.message.toLowerCase())) ||
-        (error instanceof TypeError && /fetch/i.test(error.message)) ||
-        (error instanceof Error && /network|internet|failed to fetch/i.test(error.message.toLowerCase()));
-
-      if (!isOfflineError) {
-        const message = error instanceof Error ? error.message : "No se pudo registrar la venta";
-        toast.error(message);
+      if (!navigator.onLine) {
+        await updateQueuedSale(queued.id, session.user.id, { readyToSend: true });
+        await queryClient.invalidateQueries({ queryKey: ["offline-sales-queue"] });
+        toast.warning("Operación guardada en este dispositivo. Se enviará al volver la conexión; todavía no es una venta confirmada.");
         return;
       }
-
-      await completeOfflineSale(navigator.onLine ? "network_error" : "offline");
+      try { await ensureCashRegisterOpen(); }
+      finally {
+        await updateQueuedSale(queued.id, session.user.id, { readyToSend: true });
+        await queryClient.invalidateQueries({ queryKey: ["offline-sales-queue"] });
+      }
+      let job = await enqueueSale({ ...salePayload, capturedAt: queued.capturedAt });
+      if (job.status !== "confirmed" && job.status !== "requires_review") {
+        for (let attempt = 0; attempt < 12; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+          job = await getSaleJob(queued.id);
+          if (job.status === "confirmed" || job.status === "requires_review") break;
+        }
+      }
+      if (job.status === "confirmed" && job.saleId) {
+        const sale = await getSaleDetail(job.saleId);
+        try {
+          const preview = await createSaleReceiptPreview(sale);
+          previewCleanupRef.current?.();
+          previewCleanupRef.current = preview.cleanup ?? null;
+          setReceiptPreview({ url: preview.url, fileName: preview.fileName });
+        } catch {
+          await downloadSaleReceiptPdf(sale);
+        }
+        toast.success("Venta confirmada por el servidor.");
+      } else if (job.status === "requires_review") {
+        toast.error(`La operación requiere revisión administrativa: ${job.lastError ?? "error no especificado"}`);
+      } else {
+        toast.info("Operación recibida por el servidor. Su confirmación sigue pendiente; no imprimas un comprobante de venta todavía.");
+      }
+    } catch (error) {
+      if (persisted) {
+        toast.warning(`Operación conservada en este dispositivo. Se reintentará sin duplicarla. ${error instanceof Error ? error.message : ""}`);
+      } else {
+        toast.error(`No se pudo guardar la operación localmente; el carrito sigue intacto. ${error instanceof Error ? error.message : ""}`);
+      }
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -336,7 +298,7 @@ export default function PosPage() {
           total={cartTotal()}
           cartUnits={cartUnits}
           isCatalogLoading={isLoading}
-          isSubmitting={createSale.isPending}
+          isSubmitting={isSubmitting}
           onAddProduct={(product) => handleAddProduct(product.id)}
           onUpdateQuantity={handleUpdateQuantity}
           onUpdatePrice={handleUpdatePrice}

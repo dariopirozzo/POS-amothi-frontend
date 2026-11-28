@@ -9,6 +9,8 @@ import { NAV_ITEMS } from "@/components/layout/nav-items";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store/useStore";
+import { useEffect, useState } from "react";
+import { getStoredAuthSession, subscribeToAuthSession } from "@/lib/auth/session";
 
 type SidebarProps = {
   mobile?: boolean;
@@ -17,6 +19,12 @@ type SidebarProps = {
 export function Sidebar({ mobile = false }: SidebarProps) {
   const pathname = usePathname();
   const { setMobileSidebarOpen } = useStore();
+  const [role, setRole] = useState<"admin" | "employee" | null>(null);
+  useEffect(() => {
+    const update = () => setRole(getStoredAuthSession()?.user.role ?? null);
+    update();
+    return subscribeToAuthSession(update);
+  }, []);
 
   return (
     <aside
@@ -39,7 +47,7 @@ export function Sidebar({ mobile = false }: SidebarProps) {
       ) : null}
 
       <div className={cn("mb-5 px-3 pt-2", mobile && "pt-1")}>
-        <Link href="/dashboard" onClick={() => setMobileSidebarOpen(false)} className="block">
+        <Link href={role === "admin" ? "/dashboard" : "/pos"} onClick={() => setMobileSidebarOpen(false)} className="block">
           <Image
             src="/amothi-wordmark.svg"
             alt="Amothi"
@@ -53,7 +61,7 @@ export function Sidebar({ mobile = false }: SidebarProps) {
 
       <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">Menú principal</p>
       <nav className="flex-1 space-y-1 overflow-y-auto" aria-label="Navegación principal">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter(item => !("admin" in item && item.admin && role !== "admin")).map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
 

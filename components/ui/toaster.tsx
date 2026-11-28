@@ -15,7 +15,6 @@ export function Toaster() {
       }}
       visibleToasts={4}
       gap={10}
-      closeButton
       position="top-right"
       toastOptions={{
         style: {

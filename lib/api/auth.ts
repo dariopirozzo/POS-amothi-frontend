@@ -40,3 +40,17 @@ export async function registerInitialUser(payload: RegisterInput) {
 
   return normalizeAuthSession(response);
 }
+
+export type TeamUser = { _id: string; name: string; email: string; role: "admin" | "employee"; active: boolean; createdAt: string };
+
+export function listTeamUsers() {
+  return apiRequest<TeamUser[]>("/auth/users");
+}
+
+export function createEmployee(payload: RegisterInput) {
+  return apiRequest<TeamUser>("/auth/users", { method: "POST", body: payload });
+}
+
+export function updateEmployee(id: string, payload: { name?: string; active?: boolean; password?: string }) {
+  return apiRequest<TeamUser>(`/auth/users/${id}`, { method: "PATCH", body: payload });
+}

@@ -68,7 +68,7 @@ export default function EditProductPage() {
             try {
               await updateProduct.mutateAsync({
                 id: product.id,
-                payload: values,
+                payload: { ...values, stock: undefined, stockDelta: values.stock - product.stock },
               });
               toast.success("Producto actualizado");
               router.push("/products");

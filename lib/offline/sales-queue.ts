@@ -1,183 +1,111 @@
-import type { CreateSaleInput, Product, SaleDetail } from "@/lib/api";
+import type { CreateSaleInput, Product } from "@/lib/api";
 
 const PRODUCTS_CACHE_KEY = "amothi.products.cache.v1";
-const SALES_QUEUE_KEY = "amothi.sales.queue.v1";
+const DB_NAME = "amothi-pos-operations";
+const STORE = "sales";
 
 export type QueuedSale = {
   id: string;
-  createdAt: string;
-  reason: "offline" | "network_error";
+  userId: string;
+  businessId: string;
+  capturedAt: string;
   payload: CreateSaleInput;
-  receiptSale: SaleDetail;
   syncAttempts: number;
   lastError: string | null;
-  syncedAt: string | null;
+  acceptedAt: string | null;
+  serverStatus: "pending" | "processing" | "confirmed" | "requires_review" | null;
+  readyToSend: boolean;
 };
 
-function hasWindow() {
-  return typeof window !== "undefined";
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") return reject(new Error("IndexedDB no está disponible"));
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE)) {
+        const store = db.createObjectStore(STORE, { keyPath: "id" });
+        store.createIndex("userId", "userId");
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("No se pudo abrir IndexedDB"));
+    request.onblocked = () => reject(new Error("La base local está bloqueada por otra pestaña"));
+  });
 }
 
-function safeParse<T>(value: string | null, fallback: T): T {
-  if (!value) return fallback;
-
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function readQueue(): QueuedSale[] {
-  if (!hasWindow()) return [];
-  return safeParse<QueuedSale[]>(window.localStorage.getItem(SALES_QUEUE_KEY), []);
-}
-
-function writeQueue(items: QueuedSale[]) {
-  if (!hasWindow()) return;
-  window.localStorage.setItem(SALES_QUEUE_KEY, JSON.stringify(items));
-}
-
-function generateLocalId() {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-
-  return `offline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function roundAmount(value: number) {
-  return Number(value.toFixed(2));
-}
-
-function normalizeInvoiceType(value: CreateSaleInput["invoiceType"]) {
-  return value === "fiscal_ticket" ? "fiscal_ticket" : "consumer_final";
-}
-
-function discountParts(subtotal: number, discountPercentage?: number) {
-  const percent = Number(discountPercentage ?? 0);
-  const safePercent = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0;
-  const amount = roundAmount((subtotal * safePercent) / 100);
-  return { percent: safePercent, amount };
+async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore, done: (value: T) => void) => void): Promise<T> {
+  const db = await openDatabase();
+  return new Promise<T>((resolve, reject) => {
+    const tx = db.transaction(STORE, mode);
+    let value: T;
+    tx.oncomplete = () => { db.close(); resolve(value); };
+    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("No se pudo guardar la operación")); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("La operación local fue cancelada")); };
+    action(tx.objectStore(STORE), result => { value = result; });
+  });
 }
 
 export function cacheProductsLocally(products: Product[]) {
-  if (!hasWindow()) return;
-  window.localStorage.setItem(
-    PRODUCTS_CACHE_KEY,
-    JSON.stringify({ updatedAt: new Date().toISOString(), items: products }),
-  );
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify({ updatedAt: new Date().toISOString(), items: products }));
 }
 
 export function getCachedProducts(): Product[] {
-  if (!hasWindow()) return [];
-  const payload = safeParse<{ updatedAt?: string; items?: Product[] }>(
-    window.localStorage.getItem(PRODUCTS_CACHE_KEY),
-    {},
-  );
-
-  return Array.isArray(payload.items) ? payload.items : [];
+  if (typeof window === "undefined") return [];
+  try {
+    const payload = JSON.parse(window.localStorage.getItem(PRODUCTS_CACHE_KEY) ?? "{}");
+    return Array.isArray(payload.items) ? payload.items : [];
+  } catch { return []; }
 }
 
-export function getQueuedSales() {
-  return readQueue();
-}
-
-export function getPendingQueuedSalesCount() {
-  return readQueue().filter((item) => !item.syncedAt).length;
-}
-
-export function removeQueuedSale(id: string) {
-  const next = readQueue().filter((item) => item.id !== id);
-  writeQueue(next);
-}
-
-export function markQueuedSaleSyncAttempt(id: string, error: string | null) {
-  const next = readQueue().map((item) => {
-    if (item.id !== id) return item;
-
-    return {
-      ...item,
-      syncAttempts: item.syncAttempts + 1,
-      lastError: error,
-      syncedAt: error ? null : new Date().toISOString(),
-    } satisfies QueuedSale;
+export async function getQueuedSales(userId: string): Promise<QueuedSale[]> {
+  if (!userId) return [];
+  return transaction("readonly", (store, done) => {
+    const request = store.index("userId").getAll(userId);
+    request.onsuccess = () => done((request.result as QueuedSale[]).sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)));
   });
-
-  writeQueue(next);
 }
 
-export function queueOfflineSale(input: {
-  payload: CreateSaleInput;
-  reason: QueuedSale["reason"];
-  productsById: Map<string, Product>;
-}): QueuedSale {
-  const createdAt = new Date().toISOString();
-  const id = generateLocalId();
-  const subtotal = roundAmount(
-    input.payload.items.reduce((sum, item) => sum + Number(item.price ?? 0) * Number(item.quantity ?? 0), 0),
-  );
-  const discount = discountParts(subtotal, input.payload.discountPercentage);
-  const total = roundAmount(Math.max(subtotal - discount.amount, 0));
+export async function getPendingQueuedSalesCount(userId: string) {
+  return (await getQueuedSales(userId)).filter(item => item.serverStatus !== "confirmed" && item.serverStatus !== "requires_review").length;
+}
 
-  const sale: SaleDetail = {
-    id,
-    status: "completed",
-    ticketNumber: null,
-    subtotal,
-    discountPercentage: discount.percent,
-    discountAmount: discount.amount,
-    total,
-    createdAt,
-    invoiceType: normalizeInvoiceType(input.payload.invoiceType),
-    paymentMethod: input.payload.paymentMethod,
-    paymentBreakdown:
-      input.payload.paymentBreakdown && input.payload.paymentBreakdown.length > 0
-        ? input.payload.paymentBreakdown
-        : [{ method: input.payload.paymentMethod === "mixed" ? "cash" : input.payload.paymentMethod, amount: total }],
-    itemCount: input.payload.items.reduce((sum, item) => sum + Number(item.quantity ?? 0), 0),
-    ticketStatus: input.payload.printRequested ? "ready" : "not_requested",
-    billingStatus: input.payload.invoiceType === "fiscal_ticket" ? "pending" : "not_applicable",
-    billingError:
-      input.payload.invoiceType === "fiscal_ticket"
-        ? "Venta guardada localmente. Pendiente de facturación cuando sincronices."
-        : null,
-    fiscalInvoice: null,
-    soldBy: null,
-    customer: null,
-    cashRegisterSession: null,
-    ticketPayload: null,
-    items: input.payload.items.map((item, index) => {
-      const product = input.productsById.get(item.productId);
-      const quantity = Number(item.quantity ?? 0);
-      const price = Number(item.price ?? product?.price ?? 0);
-
-      return {
-        id: `${id}-item-${index}`,
-        productId: item.productId,
-        name: product?.name ?? "Producto",
-        barcode: product?.barcode,
-        quantity,
-        price,
-        total: roundAmount(quantity * price),
-      };
-    }),
-  };
-
+export async function queueOfflineSale(input: { payload: CreateSaleInput; userId: string; businessId: string }) {
+  if (!input.userId || !input.businessId) throw new Error("Iniciá sesión antes de registrar una venta");
+  const id = input.payload.clientReference;
+  if (!id) throw new Error("La operación necesita un identificador único");
   const queued: QueuedSale = {
-    id,
-    createdAt,
-    reason: input.reason,
-    payload: {
-      ...input.payload,
-      invoiceType: sale.invoiceType,
-    },
-    receiptSale: sale,
-    syncAttempts: 0,
-    lastError: null,
-    syncedAt: null,
+    id, userId: input.userId, businessId: input.businessId,
+    capturedAt: new Date().toISOString(), payload: input.payload,
+    syncAttempts: 0, lastError: null, acceptedAt: null, serverStatus: null,
+    readyToSend: false,
   };
-
-  writeQueue([queued, ...readQueue()]);
+  await transaction<void>("readwrite", (store, done) => {
+    const request = store.add(queued);
+    request.onsuccess = () => done();
+  });
   return queued;
+}
+
+export async function updateQueuedSale(id: string, userId: string, patch: Partial<QueuedSale>) {
+  await transaction<void>("readwrite", (store, done) => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const existing = request.result as QueuedSale | undefined;
+      if (existing?.userId === userId) store.put({ ...existing, ...patch });
+      done();
+    };
+  });
+}
+
+export async function removeQueuedSale(id: string, userId: string) {
+  await transaction<void>("readwrite", (store, done) => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const existing = request.result as QueuedSale | undefined;
+      if (existing?.userId === userId && existing.acceptedAt) store.delete(id);
+      done();
+    };
+  });
 }

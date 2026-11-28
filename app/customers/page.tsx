@@ -56,7 +56,10 @@ import {
   useUpdateCustomer,
 } from "@/lib/hooks/use-customers";
 import { useProducts } from "@/lib/hooks/use-products";
-import { useCreateSale, useRetrySaleBilling, useSales } from "@/lib/hooks/use-sales";
+import { useRetrySaleBilling, useSales } from "@/lib/hooks/use-sales";
+import { enqueueSale, getSaleJob, getSaleDetail } from "@/lib/api/sales";
+import { getStoredAuthSession } from "@/lib/auth/session";
+import { queueOfflineSale, removeQueuedSale, updateQueuedSale } from "@/lib/offline/sales-queue";
 import { downloadSaleReceiptPdf } from "@/lib/printing/sale-receipt";
 import { formatCurrency } from "@/lib/utils";
 
@@ -244,7 +247,7 @@ export default function CustomersPage() {
   const createCustomer = useCreateCustomer();
   const updateCustomer = useUpdateCustomer();
   const deleteCustomer = useDeleteCustomer();
-  const createSale = useCreateSale();
+  const [creatingSale, setCreatingSale] = useState(false);
   const retrySaleBilling = useRetrySaleBilling();
   const salesQuery = useSales(100);
 
@@ -470,6 +473,7 @@ export default function CustomersPage() {
   };
 
   const handleCreateSale = async () => {
+    if (creatingSale) return;
     if (!saleCustomer) {
       return;
     }
@@ -484,8 +488,13 @@ export default function CustomersPage() {
       return;
     }
 
+    const session = getStoredAuthSession();
+    if (!session) { toast.error("Iniciá sesión para registrar la operación"); return; }
+    setCreatingSale(true);
+    let savedLocally = false;
     try {
-      const result = await createSale.mutateAsync({
+      const queued = await queueOfflineSale({ userId: session.user.id, businessId: session.user.businessId, payload: {
+        clientReference: crypto.randomUUID(),
         customerId: saleCustomer.id,
         invoiceType,
         paymentMethod,
@@ -495,21 +504,35 @@ export default function CustomersPage() {
           quantity: item.quantity,
           price: item.price,
         })),
-      });
+      } });
+      savedLocally = true;
+      await updateQueuedSale(queued.id, session.user.id, { readyToSend: true });
 
       closeSaleModal();
-
-      if (result.sale.status === "pending_billing" || result.sale.billingStatus === "pending") {
-        toast.warning(
-          result.sale.billingError ??
-            "La factura quedó pendiente. No se descontó stock ni se confirmó la venta.",
-        );
+      if (!navigator.onLine) { toast.info("Operación guardada localmente. Se enviará al recuperar conexión; todavía no es una venta confirmada."); return; }
+      const accepted = await enqueueSale({ ...queued.payload, clientReference: queued.id, capturedAt: queued.capturedAt });
+      await updateQueuedSale(queued.id, session.user.id, { acceptedAt: new Date().toISOString(), serverStatus: accepted.status });
+      let job = accepted;
+      for (let attempt = 0; attempt < 20 && (job.status === "pending" || job.status === "processing"); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        job = await getSaleJob(queued.id);
+      }
+      if (job.status === "confirmed" && job.saleId) {
+        await updateQueuedSale(queued.id, session.user.id, { serverStatus: "confirmed" });
+        await removeQueuedSale(queued.id, session.user.id);
+        const sale = await getSaleDetail(job.saleId);
+        await downloadSaleReceiptPdf(sale);
+        toast.success("Venta confirmada. Se descargó el comprobante.");
+      } else if (job.status === "requires_review") {
+        await updateQueuedSale(queued.id, session.user.id, { serverStatus: "requires_review", lastError: job.lastError });
+        toast.warning("La operación requiere revisión administrativa. No se emitió un comprobante de venta confirmada.");
       } else {
-        await downloadSaleReceiptPdf(result.sale);
-        toast.success("Venta creada. Se descargó la factura.");
+        toast.info("Operación recibida; sigue pendiente de confirmación. Consultá su estado en Operaciones.");
       }
     } catch (error) {
-      toast.error(getErrorMessage(error, "No se pudo crear la venta"));
+      toast.error(savedLocally ? "La operación quedó guardada en este dispositivo y se reintentará. No hay venta confirmada todavía." : getErrorMessage(error, "No se pudo guardar la operación"));
+    } finally {
+      setCreatingSale(false);
     }
   };
 
@@ -1132,9 +1155,9 @@ export default function CustomersPage() {
                   <Button
                     className="mt-4 w-full gap-2"
                     onClick={() => void handleCreateSale()}
-                    disabled={!cart.length || createSale.isPending || Boolean(saleFiscalMessage)}
+                    disabled={!cart.length || creatingSale || Boolean(saleFiscalMessage)}
                   >
-                    {createSale.isPending ? (
+                    {creatingSale ? (
                       "Creando venta..."
                     ) : (
                       <>

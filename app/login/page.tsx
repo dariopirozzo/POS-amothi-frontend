@@ -21,6 +21,13 @@ import { getBootstrapStatus, login, registerInitialUser } from "@/lib/api";
 import { getProducts } from "@/lib/api/products";
 import { getStoredAuthSession, setStoredAuthSession } from "@/lib/auth/session";
 
+function destination(role: "admin" | "employee", requested: string | null) {
+  const fallback = role === "admin" ? "/dashboard" : "/pos";
+  if (!requested?.startsWith("/") || requested.startsWith("//")) return fallback;
+  if (role === "employee" && ["/dashboard", "/purchases", "/operations", "/team", "/settings"].some(path => requested.startsWith(path))) return fallback;
+  return requested;
+}
+
 export default function LoginPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -30,11 +37,12 @@ export default function LoginPage() {
   const [isCheckingSetup, setIsCheckingSetup] = useState(true);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = useMemo(() => searchParams.get("next") || "/dashboard", [searchParams]);
+  const nextPath = useMemo(() => searchParams.get("next"), [searchParams]);
 
   useEffect(() => {
-    if (getStoredAuthSession()?.token) {
-      router.replace(nextPath);
+    const session = getStoredAuthSession();
+    if (session?.token) {
+      router.replace(destination(session.user.role, nextPath));
     }
   }, [nextPath, router]);
 
@@ -107,7 +115,7 @@ export default function LoginPage() {
       }
 
       toast.success(requiresSetup ? "Cuenta inicial creada" : "Bienvenido nuevamente");
-      router.replace(nextPath);
+      router.replace(destination(session.user.role, nextPath));
     } catch (error) {
       const message = error instanceof Error ? error.message : "No se pudo iniciar sesión";
       toast.error(message);

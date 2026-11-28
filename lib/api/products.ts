@@ -123,7 +123,7 @@ export async function createProduct(payload: CreateProductInput) {
   return mapProduct(response);
 }
 
-export async function updateProduct(id: string, payload: Partial<CreateProductInput>) {
+export async function updateProduct(id: string, payload: Partial<CreateProductInput> & { stockDelta?: number; expectedStock?: number }) {
   const response = await apiRequest<BackendProduct>(`/products/${id}`, {
     method: "PUT",
     body: {
@@ -133,6 +133,8 @@ export async function updateProduct(id: string, payload: Partial<CreateProductIn
       cost: payload.cost,
       price: payload.price,
       stock: payload.stock,
+      stockDelta: payload.stockDelta,
+      expectedStock: payload.expectedStock,
       supplier: payload.supplier?.trim() || undefined,
       minimumStock: payload.minimumStock,
     },
